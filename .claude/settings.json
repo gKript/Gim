@@ -9,6 +9,44 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/controllo_regole.py\" --hook-bash 2>/dev/null || python \"$CLAUDE_PROJECT_DIR/scripts/controllo_regole.py\" --hook-bash 2>/dev/null || true",
+            "timeout": 10,
+            "statusMessage": "Controllo regole Gim (build)"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/controllo_regole.py\" --hook-edit 2>/dev/null || python \"$CLAUDE_PROJECT_DIR/scripts/controllo_regole.py\" --hook-edit 2>/dev/null || true",
+            "timeout": 10,
+            "statusMessage": "Controllo regole Gim (file)"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/controllo_regole.py\" --hook-prompt 2>/dev/null || python \"$CLAUDE_PROJECT_DIR/scripts/controllo_regole.py\" --hook-prompt 2>/dev/null || true",
+            "timeout": 10,
+            "statusMessage": "Ripasso regole Gim"
+          }
+        ]
+      }
     ]
   }
 }

@@ -63,7 +63,17 @@ gim_dir_file_list *		gim_directory_obj::add( void ) {
 	return TmpList;
 }
 		
-_gim_Uint32				gim_directory_obj::p_make( const char * dir_name , _gim_Uint16 level ) {
+_gim_Uint32				gim_directory_obj::p_make( const char * requested , _gim_Uint16 level ) {
+	/* The item names are built as folder + name: the folder must end with a separator. "dir" and "dir/" give the same items. */
+	char dir_name[1024];
+	snprintf( dir_name , sizeof( dir_name ) , "%s" , requested );
+	{
+		size_t l = strlen( dir_name );
+		if ( ( l > 0 ) && ( dir_name[ l - 1 ] != '/' ) && ( dir_name[ l - 1 ] != '\\' ) && ( l + 1 < sizeof( dir_name ) ) ) {
+			dir_name[ l ] = '/';
+			dir_name[ l + 1 ] = '\0';
+		}
+	}
 	struct dirent 	** eps;
 	int				n , cnt;
 	char			TmpFileName[1024];
@@ -71,7 +81,7 @@ _gim_Uint32				gim_directory_obj::p_make( const char * dir_name , _gim_Uint16 le
 //	sprintf( message , "Scanning %s..." , dir_name );
 //	gim_error->set( "gim_directory_obj::make" , message );
 	n = scandir ( dir_name , &eps , NULL , alphasort );
-	if ( n ) {
+	if ( n > 0 ) {		/* scandir() returns -1 when the folder cannot be read: "if ( n )" took that for a folder with items */
 		if ( level == __GIM_ROOT ) {
 			strcpy( path , dir_name );
 /*			sprintf( message , "Adding root %s" , dir_name );
@@ -171,6 +181,8 @@ _gim_Uint32				gim_directory_obj::p_make( const char * dir_name , _gim_Uint16 le
 		gim_error->set( GIM_ERROR_WARNING , "gim_directory_obj::make" , "Couldn't open the directory" , __GIM_ERROR );
 //	if ( n == 2 )
 //		gim_error->set( "gim_directory_obj::make" , "The directory is empty" );
+	if ( endlist == NULL )		/* no item: an empty folder, or one that cannot be read */
+		return 0;
 	if ( ( n >  2 ) && ( level == __GIM_ROOT ) ) {
 		char message [256];
 		sprintf( message , "items are %-8d : %s" , endlist->id + 1 , dir_name );
@@ -231,6 +243,12 @@ _gim_flag	gim_directory_obj::recursion( _gim_flag rec ) {
 }
 
 
+/* Number of items of the last make(). The ids start at 0 and grow by one (see add()), so the count is the last id + 1.
+   It was declared but never defined: nobody called it before the directory removal, which needs it. */
+_gim_Uint32	gim_directory_obj::items( void ) {
+	return ( endlist == NULL ) ? 0 : endlist->id + 1;
+}
+
 void	gim_directory_obj::also_hide( _gim_flag _hide ) {
 	if ( ( _hide == __GIM_YES ) || ( _hide == __GIM_NO ) ) {
 		hide = _hide;
@@ -287,6 +305,41 @@ _gim_flag		gim_directory_obj::free_item( _gim_dir_item * to_free ) {
 	return gim_memory->Free( to_free );	
 }
 
+
+/* Removes a directory tree. No Gim class removes a directory, so the only system call is rmdir(), and it runs last,
+   on an empty directory. Files and links go through gim_file_manager (which now checks the result of remove());
+   sub-directories are removed first, recursively. A link is removed as a link: it is never followed. */
+_gim_flag	gim_directory_obj::remove_tree( const char * dir_name ) {
+	if ( gim_file_manager->exist( dir_name ) != __GIM_EXIST )
+		return __GIM_OK;
+	_gim_flag result = __GIM_OK;
+	gim_directory_obj content;
+	content.make( dir_name );
+	_gim_Uint32 n = content.items();
+	for ( _gim_Uint32 i = 0 ; i < n ; i++ ) {
+		_gim_dir_item * it = content.get_item( GIM_DIR_INCREMENT );
+		if ( it == NULL ) {
+			result = __GIM_NOT_OK;
+			break;
+		}
+		if ( it->type == REGNODE ) {
+			if ( remove_tree( it->name ) != __GIM_OK )
+				result = __GIM_NOT_OK;
+		}
+		else if ( ( gim_file_manager->DELETE( it->name ) != __GIM_OK ) || ( gim_file_manager->exist( it->name ) == __GIM_EXIST ) )
+			result = __GIM_NOT_OK;
+		content.free_item( it );
+	}
+	if ( result != __GIM_OK ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_directory_obj::remove_tree" , "Some content of [%s] could not be removed: the directory is kept" , dir_name );
+		return __GIM_NOT_OK;
+	}
+	if ( rmdir( dir_name ) != 0 ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_directory_obj::remove_tree" , "Cannot remove the directory [%s]" , dir_name );
+		return __GIM_NOT_OK;
+	}
+	return __GIM_OK;
+}
 
 _gim_dir_item *	gim_directory_obj::get_item_id( _gim_Uint32 id ) {
 	if ( id > item ) {

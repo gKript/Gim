@@ -114,6 +114,32 @@ int main( void ) {
 		CHECK( e.pos_of( "a" ) == -1 );
 	}
 
+	/* to_int and to_float: the whole text must be a number, otherwise 0 */
+	{
+		gim_string_obj n;
+		n.set( "42" );     CHECK( n.to_int() == 42 );
+		n.set( "-7" );     CHECK( n.to_int() == -7 );
+		n.set( "+5" );     CHECK( n.to_int() == 5 );
+		n.set( "" );       CHECK( n.to_int() == 0 );
+		n.set( "-" );      CHECK( n.to_int() == 0 );
+		n.set( "12abc" );  CHECK( n.to_int() == 0 );
+		n.set( " 12" );    CHECK( n.to_int() == 0 );
+		n.set( "0x10" );   CHECK( n.to_int() == 0 );
+		n.set( "9223372036854775807" ); CHECK( n.to_int() == 9223372036854775807LL );
+		n.set( "9223372036854775808" ); CHECK( n.to_int() == 0 );
+		n.set( "3.5" );    CHECK( n.to_float() == 3.5 );
+		n.set( "-3.5" );   CHECK( n.to_float() == -3.5 );
+		n.set( ".5" );     CHECK( n.to_float() == 0.5 );
+		n.set( "3." );     CHECK( n.to_float() == 3.0 );
+		n.set( "3,5" );    CHECK( n.to_float() == 0.0 );
+		n.set( "0x10" );   CHECK( n.to_float() == 0.0 );
+		n.set( "inf" );    CHECK( n.to_float() == 0.0 );
+		n.set( "nan" );    CHECK( n.to_float() == 0.0 );
+		n.set( "1e3" );    CHECK( n.to_float() == 0.0 );
+		n.set( "1.2.3" );  CHECK( n.to_float() == 0.0 );
+		n.set( "." );      CHECK( n.to_float() == 0.0 );
+	}
+
 	/* trim, upper, lower */
 	{
 		gim_string_obj s( "  \t hi there \r\n" );
@@ -129,6 +155,19 @@ int main( void ) {
 		CHECK( strcmp( u.c_str() , "MIXED 1" ) == 0 );
 		u.lower();
 		CHECK( strcmp( u.c_str() , "mixed 1" ) == 0 );
+		/* Latin-1 letters in UTF-8: \xC3\x88 is E grave capital, \xC3\xA8 small e grave, and so on */
+		gim_string_obj v( "perch\xC3\xA9 \xC3\x88 \xC3\x80\xC3\x8C\xC3\x92\xC3\x99" );
+		v.upper();
+		CHECK( strcmp( v.c_str() , "PERCH\xC3\x89 \xC3\x88 \xC3\x80\xC3\x8C\xC3\x92\xC3\x99" ) == 0 );
+		v.lower();
+		CHECK( strcmp( v.c_str() , "perch\xC3\xA9 \xC3\xA8 \xC3\xA0\xC3\xAC\xC3\xB2\xC3\xB9" ) == 0 );
+		CHECK( v.size() == 19 );		/* the byte count does not change */
+		/* not letters: multiplication sign (C3 97), division sign (C3 B7), sharp s (C3 9F) */
+		gim_string_obj w( "\xC3\x97\xC3\xB7\xC3\x9F" );
+		w.upper();
+		CHECK( strcmp( w.c_str() , "\xC3\x97\xC3\xB7\xC3\x9F" ) == 0 );
+		w.lower();
+		CHECK( strcmp( w.c_str() , "\xC3\x97\xC3\xB7\xC3\x9F" ) == 0 );
 	}
 
 	/* replace, including a replacement that uses the text itself */
@@ -176,7 +215,7 @@ int main( void ) {
 		CHECK( strcmp( s.c_str() , "abcXYdef" ) == 0 );
 		s.insert( 0 , s.c_str() );				/* insert of itself */
 		CHECK( strcmp( s.c_str() , "abcXYdefabcXYdef" ) == 0 );
-		s.erase( 0 , 9 );
+		s.erase( 0 , 8 );						/* removes the first copy of "abcXYdef" */
 		CHECK( strcmp( s.c_str() , "abcXYdef" ) == 0 );
 		s.erase( 100 , 5 );						/* past the end: nothing */
 		CHECK( strcmp( s.c_str() , "abcXYdef" ) == 0 );
@@ -205,7 +244,7 @@ int main( void ) {
 		n.set_int( -1234567890123LL );
 		CHECK( n.to_int() == -1234567890123LL );
 		n.set( "  12abc" );
-		CHECK( n.to_int() == 12 );
+		CHECK( n.to_int() == 0 );		/* the whole text must be a number (it was 12 before 2026-11-30) */
 		n.set_float( 1.5 );
 		CHECK( n.to_float() == 1.5 );
 		n.set( "junk" );

@@ -90,8 +90,9 @@
 			*/
 			_gim_db_table *		table_at				( _gim_Uint8 index );
 			/*! Adds one record to a table. The values of INT, FLOAT, BOOL and FLAG fields are checked against the type, the others are stored as text. The KEY field cannot repeat.
-					A value longer than 63 characters or empty is not stored: the reason is logged as CRITICAL, but insert_record() still returns __GIM_OK.
-				For PERMANENT databases the table data is written to disk.
+					A value longer than 255 characters (GIM_PRSR_VALUE_MAX) or empty is not stored: the reason is logged as CRITICAL, but insert_record() still returns __GIM_OK.
+					A value with a character that is not printable (a control character, DEL, a C1 control, a byte that is not valid UTF-8) refuses the whole record: insert_record() returns __GIM_ERROR.
+				For PERMANENT databases the table data is written to disk at once, or by flush() while the deferred mode is on (set_deferred()).
 				\param table_name	name of the table
 				\param n			number of (field, value) pairs
 				\param fields		array of n field names
@@ -114,7 +115,7 @@
 				*/
 				_gim_flag			update_record			( const char * table_name , _gim_Uint8 ncond , const _gim_db_cond * cond , _gim_Uint8 nset , const char ** fields , const char ** values , int * updated );
 				/*! Deletes the records that match all the conditions (AND). With ncond = 0 every record is deleted.
-					For PERMANENT databases the table is written to disk once, at the end.
+					For PERMANENT databases the table is written to disk at once, or by flush() in deferred mode.
 					\param table_name	name of the table
 					\param ncond		number of conditions
 					\param cond			array of ncond conditions
@@ -368,12 +369,21 @@
 
 			volatile _gim_flag	initiated;				/*!< __GIM_YES when the database is initialized */
 			volatile _gim_flag	changed;				/*!< __GIM_YES when the configuration must be written */
+			volatile _gim_flag	deferred;				/*!< __GIM_YES: PERMANENT tables are written by flush(), not at each change */
 
 			SyntaxCoerence_obj  * syntax;				/*!< syntax state of the GDBS parser */
 			_gim_lex			* lex;					/*!< lexical analyzer */
 			gim_checksum_obj	* cs;					/*!< checksum calculator */
 
 			_gim_Uint32			gdbs_line_num;			/*!< current line of the GDBS script */
+
+			/*! Writes a table to disk now (PERMANENT), or marks it dirty when the deferred mode is on.
+				\param t	the table
+			*/
+			void			save_table				( _gim_db_table * t );
+			/*! Writes every dirty PERMANENT table to disk and clears the flag.
+			*/
+			void			save_dirty				( void );
 
 		public:
 
@@ -399,7 +409,8 @@
 					lex = new _gim_lex;
 					initiated	= __GIM_NO;
 					changed		= __GIM_NO;
-					syntax = (SyntaxCoerence_obj *)gim_memory->Alloc( sizeof( SyntaxCoerence_obj ) , __GIM_MEM_DB_MAIN , __GIM_HIDE );
+					deferred	= __GIM_NO;
+					syntax =(SyntaxCoerence_obj *)gim_memory->Alloc( sizeof( SyntaxCoerence_obj ) , __GIM_MEM_DB_MAIN , __GIM_HIDE );
 					syntax->Title = __GIM_OFF;
 					syntax->Section = __GIM_OFF;
 					syntax->Feof = __GIM_OFF;
@@ -411,6 +422,23 @@
 					gim_error->set( GIM_ERROR_CRITICAL , "gim_db_obj::gim_db_obj" , "DB : initialization error : use of db is not allowed without the application name" , __GIM_ERROR );
 			};
 
+			/*! Turns the deferred mode on or off. In deferred mode the changes of PERMANENT tables stay in memory
+				until flush(). Turning it off writes the pending changes at once.
+				\param value	__GIM_YES or __GIM_NO
+			*/
+			void			set_deferred			( _gim_flag value ) {
+				deferred = value;
+				if ( value == __GIM_NO )
+					save_dirty();
+			}
+			/*! \return __GIM_YES when the deferred mode is on
+			*/
+			_gim_flag		is_deferred				( void ) { return deferred; }
+			/*! Writes to disk every PERMANENT table that changed and is not on disk yet. Does nothing for VOLATILE databases.
+				The destructor calls it too, so a normal exit does not lose changes.
+			*/
+			void			flush					( void ) { save_dirty(); }
+
 			/*! gim_db_obj destructor: writes the configuration if changed (PERMANENT databases) and frees the tables.
 			*/
 			inline ~gim_db_obj() {
@@ -421,6 +449,7 @@
 				}
 				else
 					gim_error->set( "gim_db_obj::~gim_db_obj" , "DB : start to shutting down..." );
+				save_dirty();
 				if ( ( db->type == GIM_DB_PERMANENT ) && ( changed == __GIM_YES ) ) {
 					gim_error->set( "gim_db_obj::~gim_db_obj" , "DB : Something is changed in configuration. Updating" );
 					db->conf->Write();
@@ -448,6 +477,18 @@
 						gim_memory->Free( Ttmp );
 						db->tables->next_item();
 					}
+				}
+				/* the lists of the INSERT, UPDATE and DELETE lines (created with new) are not freed by the list of the script */
+				gdbs_script->rewind();
+				for ( _gim_int32 g = 1 ; g <= (_gim_int32) gdbs_script->items() ; g++ ) {
+					_gim_gdbs_line * gl = (_gim_gdbs_line *) gdbs_script->get_item();
+					if ( gl != NULL ) {
+						delete gl->ins;
+						delete gl->cnd;
+						gl->ins = NULL;
+						gl->cnd = NULL;
+					}
+					gdbs_script->next_item();
 				}
 				delete gdbs_script;
 				gim_memory->Free ( syntax );
@@ -578,7 +619,9 @@
 	- update_record() checks the whole change before it changes anything: a refused update leaves the table untouched.
 	  Changing the KEY is allowed only when exactly one record matches, and the new key must not be in another record.
 	- No record matching is not an error: the counter says 0.
-	- With a PERMANENT database, delete_record() writes the table file once, at the end.
+	- With a PERMANENT database, delete_record() writes the table file at once, or by flush() in deferred mode.
+	- Deferred mode (set_deferred( __GIM_YES )): the changes of PERMANENT tables stay in memory until flush(), until
+	  set_deferred( __GIM_NO ), or until the database is destroyed. A crash before that loses those changes.
 
 	\section	gimdoc_db_csv	CSV files
 
@@ -591,8 +634,8 @@
 	every key must be new, not repeated in the file and not already in the table. The KEY is optional. If an insert still
 	fails, the records added by that call are removed again. It returns the SHA-256 of the file read.
 
-	\warning	A value cannot contain a line break. With a PERMANENT database every row of import_csv() rewrites the table
-				file: slow for big files. The CSV files have no GDBS command yet.
+	\warning	A value cannot contain a line break. import_csv() works in deferred mode: a PERMANENT table is written once,
+				at the end, whatever the outcome. The CSV files have no GDBS command yet.
 
 	\section	gimdoc_db_operators	Operators in scripts and in the shell
 
@@ -676,7 +719,10 @@
 	\section	gimdoc_db_limits	Warnings and limits
 
 	- The names of the database, of the tables and of the fields are at most 63 characters. Spaces in the name of a database or a table become \c _.
-	- A value of a field is at most 63 characters and cannot be empty (the key/value rules). insert_record() logs the reason as
+	- A value must be printable: printable ASCII (space to ~) and valid UTF-8. Tab, new line, the other control characters,
+	  DEL, the C1 controls (U+0080 to U+009F) and bytes that are not valid UTF-8 are refused by insert_record(), update_record(),
+	  import_csv() and the INSERT of the scripts: the record is not added and the call returns __GIM_ERROR.
+	- A value of a field is at most 255 characters (GIM_PRSR_VALUE_MAX) and cannot be empty (the key/value rules). insert_record() logs the reason as
 	  CRITICAL, but it still returns __GIM_OK: the record is added without that field. Check the length before.
 	- At most 255 tables and 255 fields in a table.
 	- The INSERT command of a script takes the values by position, in the order of the fields: see \ref gimdoc_gdbs_insert.

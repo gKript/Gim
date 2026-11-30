@@ -91,6 +91,7 @@
 
 	#define lstat(path,buf)		stat( (path) , (buf) )
 	#define mkdir(path,mode)	_mkdir( (path) )
+	#define rmdir(path)			_rmdir( (path) )
 	#define chmod(path,mode)	_chmod( (path) , (mode) & ( _S_IREAD | _S_IWRITE ) )
 	#ifndef O_BINARY
 		#define O_BINARY 0x8000

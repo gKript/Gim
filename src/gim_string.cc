@@ -43,6 +43,7 @@
 					[ https://www.gnu.org/licenses/gpl-3.0.html ]
 */
 
+#include <limits.h>
 #include "../include/gim_string.h"
 
 
@@ -275,13 +276,67 @@ void gim_string_obj::set_float( double v ) {
 }
 
 
+/* The whole text must be a decimal integer: an optional sign and digits. Anything else gives 0, and so does a value
+   out of the range of _gim_Llong. Written by hand: strtoll() skips the spaces and stops at the first bad character
+   (so "12abc" gives 12), and no Gim class converts numbers. */
 _gim_Llong gim_string_obj::to_int( void ) {
-	return (_gim_Llong) strtoll( text() , NULL , 10 );
+	const char * s = text();
+	bool neg = false;
+	if ( ( *s == '+' ) || ( *s == '-' ) ) {
+		neg = ( *s == '-' );
+		s++;
+	}
+	if ( *s == '\0' )
+		return 0;
+	_gim_Llong v = 0;
+	for ( ; *s ; s++ ) {
+		if ( ( *s < '0' ) || ( *s > '9' ) )
+			return 0;
+		int d = *s - '0';
+		if ( v > ( LLONG_MAX - d ) / 10 )
+			return 0;
+		v = v * 10 + d;
+	}
+	return neg ? -v : v;
 }
 
 
+/* The whole text must be a decimal number: an optional sign, digits, and at most one point, with at least one digit.
+   "3", "-3.5", ".5" and "3." are numbers; "0x10", "inf", "nan", "1e3" and "12abc" give 0. The point is always '.', whatever
+   the language of the system (strtod() would read the decimal comma of an Italian locale). Written by hand, for the same
+   reasons as to_int(). The fraction is accumulated digit by digit: exact for ordinary numbers, not for every decimal. */
 double gim_string_obj::to_float( void ) {
-	return strtod( text() , NULL );
+	const char * s = text();
+	bool neg = false;
+	if ( ( *s == '+' ) || ( *s == '-' ) ) {
+		neg = ( *s == '-' );
+		s++;
+	}
+	double v = 0.0;
+	double scale = 1.0;
+	bool point = false;
+	int digits = 0;
+	for ( ; *s ; s++ ) {
+		if ( *s == '.' ) {
+			if ( point )
+				return 0.0;
+			point = true;
+			continue;
+		}
+		if ( ( *s < '0' ) || ( *s > '9' ) )
+			return 0.0;
+		digits++;
+		int d = *s - '0';
+		if ( point ) {
+			scale /= 10.0;
+			v += d * scale;
+		}
+		else
+			v = v * 10.0 + d;
+	}
+	if ( digits == 0 )
+		return 0.0;
+	return neg ? -v : v;
 }
 
 
@@ -362,15 +417,37 @@ void gim_string_obj::trim( void ) {
 }
 
 
+/* Latin-1 letters in UTF-8 start with the byte C3. The second byte of the capitals U+00C0..U+00DE is C3 80..9E, the
+   small letters U+00E0..U+00FE are C3 A0..BE: each pair differs by 0x20. Excluded: U+00D7 (multiplication sign, C3 97),
+   U+00F7 (division sign, C3 B7), and U+00DF (sharp s, C3 9F), which has no capital here. Every other byte goes through
+   toupper()/tolower(), as before. The length does not change. */
 void gim_string_obj::upper( void ) {
-	for ( _gim_Uint32 i = 0 ; i < len ; i++ )
-		str[ i ] = (char) toupper( (unsigned char) str[ i ] );
+	for ( _gim_Uint32 i = 0 ; i < len ; i++ ) {
+		unsigned char c = (unsigned char) str[ i ];
+		if ( ( c == 0xC3 ) && ( i + 1 < len ) ) {
+			unsigned char b = (unsigned char) str[ i + 1 ];
+			if ( ( b >= 0xA0 ) && ( b <= 0xBE ) && ( b != 0xB7 ) )
+				str[ i + 1 ] = (char) ( b - 0x20 );
+			i++;		/* the second byte is done */
+			continue;
+		}
+		str[ i ] = (char) toupper( c );
+	}
 }
 
 
 void gim_string_obj::lower( void ) {
-	for ( _gim_Uint32 i = 0 ; i < len ; i++ )
-		str[ i ] = (char) tolower( (unsigned char) str[ i ] );
+	for ( _gim_Uint32 i = 0 ; i < len ; i++ ) {
+		unsigned char c = (unsigned char) str[ i ];
+		if ( ( c == 0xC3 ) && ( i + 1 < len ) ) {
+			unsigned char b = (unsigned char) str[ i + 1 ];
+			if ( ( b >= 0x80 ) && ( b <= 0x9E ) && ( b != 0x97 ) )
+				str[ i + 1 ] = (char) ( b + 0x20 );
+			i++;		/* the second byte is done */
+			continue;
+		}
+		str[ i ] = (char) tolower( c );
+	}
 }
 
 

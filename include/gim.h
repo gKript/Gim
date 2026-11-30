@@ -510,6 +510,8 @@ typedef void (*gim_gkfp_worker_progress_fn)( int worker , long long bytes_done ,
 					you are not able to manage GKFP files\n
 					<b>GKDP</b> - GKript Data Packaged\n
 					<b>GKFP</b> - GKript File Packaged\n
+					A package is opened with open() from a file, or with open_buffer() from a buffer already in memory
+					(read only, for a package inside a program). The buffer must stay valid until close().\n
 		\author		Danilo Zannoni  -  asyntote@gkript.org
 		\version	2.0-0
 		\date		2003-2008	*/
@@ -557,6 +559,13 @@ typedef void (*gim_gkfp_worker_progress_fn)( int worker , long long bytes_done ,
 				\param	filename	The file name of the \a GKDP you want to open.
 			*/
 			void 		open( const char * filename );
+
+			/*! \fn		void open_buffer( const void * buffer )
+				\brief	Opens a \a GKDP that is already in memory (read only). The buffer is not copied and not freed:
+						it must stay valid until close(), because the items taken from it point into it.
+				\param	buffer	The first byte of the \a GKDP package, as it is in the file.
+			*/
+			void		open_buffer( const void * buffer );
 
 			/*! \fn		void 		gkdp_close( void )
 				\brief	With this method you can close an opened \a GKDP.

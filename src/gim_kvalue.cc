@@ -52,7 +52,7 @@ static const char * kv_msg( const char * msg , const char * section , const char
 	return buf;
 }
 static char * gim_section_key( const char * name ) {
-	static char key[ 256 ];
+	static thread_local char key[ 256 ];
 	size_t i , j = 0;
 	for ( i = 0 ; name[ i ] && ( j < sizeof( key ) - 1 ) ; i++ ) {
 		if ( name[ i ] == ' ' || name[ i ] == '\t' )
@@ -62,6 +62,24 @@ static char * gim_section_key( const char * name ) {
 	key[ j ] = '\0';
 	return key;
 }
+/* The names used inside the functions are copied into local buffers: nothing is allocated, nothing to free. */
+#define GIM_PRSR_NAME_BUF 256
+static void copy_section_name( char * dst , const char * name ) {
+	snprintf( dst , GIM_PRSR_NAME_BUF , "%s" , gim_section_key( name ) );
+}
+static void copy_key_name( char * dst , const char * key ) {
+	size_t i;
+	for ( i = 0 ; key[ i ] && ( i < GIM_PRSR_NAME_BUF - 1 ) ; i++ )
+		dst[ i ] = (char) tolower( (unsigned char) key[ i ] );
+	dst[ i ] = '\0';
+}
+static void copy_upper_name( char * dst , const char * name ) {
+	size_t i;
+	for ( i = 0 ; name[ i ] && ( i < GIM_PRSR_NAME_BUF - 1 ) ; i++ )
+		dst[ i ] = (char) toupper( (unsigned char) name[ i ] );
+	dst[ i ] = '\0';
+}
+
 //#include "../include/gim_memory.h"
  
 
@@ -87,9 +105,9 @@ void gim_prsr_obj::Up( const char * filename , const char * title ) {
 _gim_flag gim_prsr_obj::AddSection( const char * section_name ) {
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
 	prsr_kvalue_section	* new_section = NULL;
-	char * tmp_name;
-	if ( ( ! strlen( section_name ) ) || ( strlen( section_name ) >= 64 ) ) return -1;
-	tmp_name = strdup( gim_section_key( section_name ) );
+	char tmp_name [ GIM_PRSR_NAME_BUF ];
+	if ( ( ! strlen( section_name ) ) || ( strlen( section_name ) > GIM_PRSR_SECTION_MAX ) ) return -1;
+	copy_section_name( tmp_name , section_name );
 	if ( ExistSection( tmp_name ) == __GIM_YES ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::AddSection" , kv_msg( "Section already exist" , section_name , NULL ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
@@ -116,8 +134,8 @@ _gim_flag	gim_prsr_obj::AddKey( const char * section_name , const char * key , c
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
 	prsr_kvalue_field	* tmp_field = NULL;
 	prsr_kvalue_field	* new_field = NULL;
-	char * tmp_section_name;
-	char * tmp_key_name;
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	char tmp_key_name [ GIM_PRSR_NAME_BUF ];
 	if ( prsr_obj == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::AddKey" , kv_msg( "No parser object defined" , section_name , key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
@@ -126,20 +144,20 @@ _gim_flag	gim_prsr_obj::AddKey( const char * section_name , const char * key , c
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::AddKey" , kv_msg( "Before to define a Key you must define a Section" , section_name , key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
 	}
-	if ( ( ! strlen( section_name ) ) || ( strlen( section_name ) >= 64 ) )  {
+	if ( ( ! strlen( section_name ) ) || ( strlen( section_name ) > GIM_PRSR_SECTION_MAX ) )  {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::AddKey" , kv_msg( "Wrong lenght of section name" , section_name , key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
 	}
-	if ( ( ! strlen( value ) ) || ( strlen( value ) >= 64 ) )  {
+	if ( ( ! strlen( value ) ) || ( strlen( value ) > GIM_PRSR_VALUE_MAX ) )  {
 		gim_error->Set( GIM_ERROR_CRITICAL , "gim_prsr_obj::AddKey" , kv_msg( "Wrong lenght of value: %s" , section_name , key ) , value );
 		return __GIM_NOT_OK;
 	}
-	if ( ( ! strlen( key ) ) || ( strlen( key ) >= 64 ) )  {
+	if ( ( ! strlen( key ) ) || ( strlen( key ) > GIM_PRSR_KEY_MAX ) )  {
 		gim_error->Set( GIM_ERROR_CRITICAL , "gim_prsr_obj::AddKey" , kv_msg( "Wrong lenght of Key name: %s" , section_name , key ) , key );
 		return __GIM_NOT_OK;
 	}
-	tmp_section_name = strdup( gim_section_key( section_name ) );
-	tmp_key_name     = strdup( Lexical.str_down( key          , strlen( key          ) ) );
+	copy_section_name( tmp_section_name , section_name );
+	copy_key_name( tmp_key_name , key );
 	if ( ExistKey( tmp_section_name , tmp_key_name ) == 1 ) return -1;
 	for( ; tmp_section ; tmp_section = tmp_section->next_section ) {
 		if ( ! strcmp( tmp_section_name , tmp_section->section_name ) ) break;
@@ -259,10 +277,10 @@ _gim_flag	gim_prsr_obj::AddKey( const char * section_name , const char * key , f
 _gim_flag	gim_prsr_obj::DelKey( const char * section_name , const char * key ) {
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
 	prsr_kvalue_field	* tmp_field , * before_field = NULL;
-	char * tmp_section_name;
-	char * tmp_key_name;
-	tmp_section_name = strdup( gim_section_key( section_name ) );
-	tmp_key_name     = strdup( Lexical.str_down( key          , strlen( key          ) ) );
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	char tmp_key_name [ GIM_PRSR_NAME_BUF ];
+	copy_section_name( tmp_section_name , section_name );
+	copy_key_name( tmp_key_name , key );
 	if ( prsr_obj == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::DelKey" , kv_msg( "No parser object defined" , section_name , key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
@@ -295,8 +313,8 @@ _gim_flag	gim_prsr_obj::DelSection( const char * section_name ) {
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
 	prsr_kvalue_section	* before_section = NULL;
 
-	char * tmp_section_name;
-	tmp_section_name = strdup( gim_section_key( section_name ) );
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	copy_section_name( tmp_section_name , section_name );
 	if ( prsr_obj == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::DelSection" , kv_msg( "No parser object defined" , section_name , NULL ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
@@ -346,8 +364,8 @@ void	gim_prsr_obj::DelSection( prsr_kvalue_section * section ) {
 _gim_flag	gim_prsr_obj::ChangeKey( const char * section_name , const char * key , const char * string ) {
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
 	prsr_kvalue_field	* tmp_field , * before_field = NULL;
-	char * tmp_section_name;
-	char * tmp_key_name;
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	char tmp_key_name [ GIM_PRSR_NAME_BUF ];
 	if ( prsr_obj == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::ChangeKey" , kv_msg( "No parser object defined" , section_name , key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
@@ -356,20 +374,20 @@ _gim_flag	gim_prsr_obj::ChangeKey( const char * section_name , const char * key 
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::ChangeKey" , kv_msg( "Before to define a Key you must define a Section" , section_name , key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
 	}
-	if ( ( ! strlen( section_name ) ) || ( strlen( section_name ) >= 64 ) )  {
+	if ( ( ! strlen( section_name ) ) || ( strlen( section_name ) > GIM_PRSR_SECTION_MAX ) )  {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::ChangeKey" , kv_msg( "Wrong lenght of section name" , section_name , key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
 	}
-	if ( ( ! strlen( string ) ) || ( strlen( string ) >= 64 ) )  {
+	if ( ( ! strlen( string ) ) || ( strlen( string ) > GIM_PRSR_VALUE_MAX ) )  {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::ChangeKey" , kv_msg( "Wrong lenght of value" , section_name , key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
 	}
-	if ( ( ! strlen( key ) ) || ( strlen( key ) >= 32 ) )  {
+	if ( ( ! strlen( key ) ) || ( strlen( key ) > GIM_PRSR_KEY_MAX ) )  {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::ChangeKey" , kv_msg( "Wrong lenght of Key name" , section_name , key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
 	}
-	tmp_section_name = strdup( gim_section_key( section_name ) );
-	tmp_key_name     = strdup( Lexical.str_down( key          , strlen( key          ) ) );
+	copy_section_name( tmp_section_name , section_name );
+	copy_key_name( tmp_key_name , key );
 	if ( prsr_obj->first_section != NULL ) {
 		for( ; tmp_section != NULL ; tmp_section = tmp_section->next_section ) {
 			if( ! strcmp(  tmp_section_name , tmp_section->section_name ) ) {
@@ -405,8 +423,8 @@ _gim_flag	gim_prsr_obj::ChangeKey	( const char * section_name , const char * key
 
 _gim_flag	gim_prsr_obj::ExistSection( const char * section_name ) {
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
-	char * tmp_section_name;
-	tmp_section_name = strdup( gim_section_key( section_name ) );
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	copy_section_name( tmp_section_name , section_name );
 	if ( prsr_obj->first_section != NULL ) {
 		for( ; tmp_section ; tmp_section = tmp_section->next_section ) {
 			if( ! strcmp( tmp_section_name , tmp_section->section_name ) ) {
@@ -420,8 +438,8 @@ _gim_flag	gim_prsr_obj::ExistSection( const char * section_name ) {
 
 prsr_kvalue_section	* gim_prsr_obj::SearchSection( const char * section_name ) {
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
-	char * tmp_section_name;
-	tmp_section_name = strdup( gim_section_key( section_name ) );
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	copy_section_name( tmp_section_name , section_name );
 	if ( prsr_obj->first_section != NULL ) {
 		for( ; tmp_section ; tmp_section = tmp_section->next_section ) {
 			if( Lexical.str_equal( tmp_section_name , tmp_section->section_name ) == __GIM_YES ) {
@@ -436,10 +454,10 @@ prsr_kvalue_section	* gim_prsr_obj::SearchSection( const char * section_name ) {
 _gim_flag	gim_prsr_obj::ExistKey( const char * section_name , const char * key ) {
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
 	prsr_kvalue_field	* tmp_field;
-	char * tmp_section_name;
-	char * tmp_key_name;
-	tmp_section_name = strdup( gim_section_key( section_name ) );
-	tmp_key_name     = strdup( Lexical.str_down( key          , strlen( key          ) ) );
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	char tmp_key_name [ GIM_PRSR_NAME_BUF ];
+	copy_section_name( tmp_section_name , section_name );
+	copy_key_name( tmp_key_name , key );
 	if ( prsr_obj->first_section != NULL ) {
 		for( ; tmp_section != NULL ; tmp_section = tmp_section->next_section ) {
 			if( ! strcmp(  tmp_section_name , tmp_section->section_name ) ) {
@@ -715,36 +733,32 @@ _gim_flag	gim_prsr_obj::Close( _gim_flag flush ) {
 
 
 char *	gim_prsr_obj::GetKeySTR( const char * section_name , const char * key ) {
-	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
-	prsr_kvalue_field	* tmp_field , * before_field = NULL;
-	char * tmp_section_name;
-	char * tmp_key_name;
-	tmp_section_name = strdup( gim_section_key( section_name ) );
-	tmp_key_name     = strdup( Lexical.str_down( key          , strlen( key          ) ) );
+	prsr_kvalue_section	* tmp_section;
+	prsr_kvalue_field	* tmp_field;
+	char	sec[ 256 ] , kname[ 256 ];
+	size_t	i;
 	if ( prsr_obj == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::GetKeySTR" , kv_msg( "No parser object defined" , section_name , key ) , __GIM_ERROR );
 		return NULL;
 	}
-	if ( prsr_obj->first_section != NULL ) {
-		for( ; tmp_section != NULL ; tmp_section = tmp_section->next_section ) {
-			if( ! strcmp(  tmp_section_name , tmp_section->section_name ) ) {
-				if ( tmp_section->first_field ) {
-					for( tmp_field = tmp_section->first_field ; tmp_field ; before_field=tmp_field , tmp_field = tmp_field->next_field ) {
-						if ( ! strcmp( tmp_key_name , tmp_field->key  ) ) {
-							return tmp_field->str_value ;
-						}
-					}
-				}
-			}
+	/* the names are copied into local buffers: nothing is allocated here, so nothing has to be freed */
+	snprintf( sec , sizeof( sec ) , "%s" , gim_section_key( section_name ) );
+	for ( i = 0 ; key[ i ] && ( i < sizeof( kname ) - 1 ) ; i++ )
+		kname[ i ] = (char) tolower( (unsigned char) key[ i ] );
+	kname[ i ] = '\0';
+	for ( tmp_section = prsr_obj->first_section ; tmp_section != NULL ; tmp_section = tmp_section->next_section ) {
+		if ( strcmp( sec , tmp_section->section_name ) != 0 )
+			continue;
+		for ( tmp_field = tmp_section->first_field ; tmp_field != NULL ; tmp_field = tmp_field->next_field ) {
+			if ( strcmp( kname , tmp_field->key ) == 0 )
+				return tmp_field->str_value;
 		}
 	}
 	return NULL;
 }
 
-
 _gim_flag	gim_prsr_obj::GetKeyFLAG( const char * section_name , const char * key ) {
-	char * tmp = NULL;
-	tmp = strdup( GetKeySTR( section_name , key ) );
+	char * tmp = GetKeySTR( section_name , key );
 	if ( tmp != NULL ) {
 		if ( Lexical.str_equal( tmp , "YES" ) == __GIM_YES ) return __GIM_YES;
 		else if ( Lexical.str_equal( tmp , "NO"  ) == __GIM_YES ) return __GIM_NO;
@@ -762,7 +776,7 @@ _gim_flag	gim_prsr_obj::GetKeyFLAG( const char * section_name , const char * key
 		else if ( Lexical.str_equal( tmp , "HTML"   ) == __GIM_YES ) return __GIM_LOG_HTML;
 		else 	gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::GetKeyFLAG" , kv_msg( "UNKNOWN flag value" , section_name , key ) , __GIM_ERROR );
 	}
-	else 
+	else
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::GetKeyFLAG" , kv_msg( "GetKeySTR return NULL." , section_name , key ) , __GIM_ERROR );
 	return __GIM_ERROR;
 }
@@ -770,18 +784,16 @@ _gim_flag	gim_prsr_obj::GetKeyFLAG( const char * section_name , const char * key
 
 
 int	gim_prsr_obj::GetKeyINT( const char * section_name , const char * key ) {
-	char * tmp = NULL;
-	tmp = strdup( GetKeySTR( section_name , key ) );
+	char * tmp = GetKeySTR( section_name , key );
 	if ( tmp != NULL )
 		return atoi( tmp );
-	else 
+	else
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::GetKeyINT" , kv_msg( "GetKeySTR return NULL." , section_name , key ) , __GIM_ERROR );
 	return __GIM_ERROR;
 }
 
 float	gim_prsr_obj::GetKeyFLT( const char * section_name , const char * key ) {
-	char * tmp = NULL;
-	tmp = strdup( GetKeySTR( section_name , key ) );
+	char * tmp = GetKeySTR( section_name , key );
 	if ( tmp != NULL )
 		return atof( tmp );
 	else
@@ -791,59 +803,49 @@ float	gim_prsr_obj::GetKeyFLT( const char * section_name , const char * key ) {
 
 
 _gim_int8	gim_prsr_obj::GetHowManyKey( const char * section_name ) {
-	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
+	prsr_kvalue_section	* tmp_section;
 	prsr_kvalue_field	* tmp_field;
-	char * tmp_section_name;
-	_gim_Uint8  cont = 0;
-	tmp_section_name = strdup( gim_section_key( section_name ) );
+	_gim_Uint8	cont = 0;
+	char	sec[ 256 ];
 	if ( prsr_obj == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::GetHowManyKey" , "No parser object defined" , __GIM_ERROR );
 		return __GIM_ERROR;
 	}
-	if ( prsr_obj->first_section != NULL ) {
-		for( ; tmp_section != NULL ; tmp_section = tmp_section->next_section ) {
-			if( ! strcmp(  tmp_section_name , tmp_section->section_name ) ) {
-				if ( tmp_section->first_field ) {
-					for( tmp_field = tmp_section->first_field ; tmp_field ; tmp_field = tmp_field->next_field ) {
-						cont++;	
-					}
-				}
-			}
-		}
-	}
-	else {
+	if ( prsr_obj->first_section == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::GetHowManyKey" , "No section defined" , __GIM_ERROR );
 		return __GIM_ERROR;
+	}
+	snprintf( sec , sizeof( sec ) , "%s" , gim_section_key( section_name ) );
+	for ( tmp_section = prsr_obj->first_section ; tmp_section != NULL ; tmp_section = tmp_section->next_section ) {
+		if ( strcmp( sec , tmp_section->section_name ) != 0 )
+			continue;
+		for ( tmp_field = tmp_section->first_field ; tmp_field != NULL ; tmp_field = tmp_field->next_field )
+			cont++;
 	}
 	return cont;
 }
 
-
-char *  gim_prsr_obj::GetKeyName( const char * section_name , _gim_int16 kindex ) {
-	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
+char *	gim_prsr_obj::GetKeyName( const char * section_name , _gim_int16 kindex ) {
+	prsr_kvalue_section	* tmp_section;
 	prsr_kvalue_field	* tmp_field;
-	char * tmp_section_name;
-	_gim_int16  cont = 0;
-	tmp_section_name = strdup( gim_section_key( section_name ) );
+	_gim_int16	cont = 0;
+	char	sec[ 256 ];
 	if ( prsr_obj == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::GetKeyName" , "No parser object defined" , __GIM_ERROR );
 		return NULL;
 	}
-	if ( prsr_obj->first_section != NULL ) {
-		for( ; tmp_section != NULL ; tmp_section = tmp_section->next_section ) {
-			if( ! strcmp(  tmp_section_name , tmp_section->section_name ) ) {
-				if ( tmp_section->first_field ) {
-					for( tmp_field = tmp_section->first_field ; tmp_field ; tmp_field = tmp_field->next_field , cont++ ) {
-						if ( kindex == cont )
-							return tmp_field->key;
-					}
-				}
-			}
-		}
-	}
-	else {
+	if ( prsr_obj->first_section == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::GetKeyName" , "No section defined" , __GIM_ERROR );
 		return NULL;
+	}
+	snprintf( sec , sizeof( sec ) , "%s" , gim_section_key( section_name ) );
+	for ( tmp_section = prsr_obj->first_section ; tmp_section != NULL ; tmp_section = tmp_section->next_section ) {
+		if ( strcmp( sec , tmp_section->section_name ) != 0 )
+			continue;
+		for ( tmp_field = tmp_section->first_field ; tmp_field != NULL ; tmp_field = tmp_field->next_field , cont++ ) {
+			if ( kindex == cont )
+				return tmp_field->key;
+		}
 	}
 	gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::GetKeyName" , "Index not found" , __GIM_ERROR );
 	return NULL;
@@ -931,8 +933,8 @@ _gim_flag	gim_prsr_obj::RenameTitle( const char * new_title ) {
 
 _gim_flag	gim_prsr_obj::RenameSection( const char * old_section , const char * new_section ) {
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
-	char 	* tmp_section_name;
-	char	* tmp_new_section;
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	char tmp_new_section [ GIM_PRSR_NAME_BUF ];
 	_gim_flag	found = __GIM_NO;
 	if ( prsr_obj == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::RenameSection" , kv_msg( "No parser object defined" , old_section , NULL ) , __GIM_ERROR );
@@ -946,14 +948,14 @@ _gim_flag	gim_prsr_obj::RenameSection( const char * old_section , const char * n
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::RenameSection" , kv_msg( "Old section is NULL" , old_section , NULL ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
 	}
-	tmp_section_name = strdup( Lexical.str_up  ( old_section , strlen( old_section ) ) );
+	copy_upper_name( tmp_section_name , old_section );
 	if ( prsr_obj->first_section != NULL ) {
 		for( ; tmp_section ; tmp_section = tmp_section->next_section ) {
 			if( ! strcmp(  tmp_section_name , tmp_section->section_name ) ) {
 				found = __GIM_YES;
 				__GIM_CLEAR( tmp_section->section_name , 64 , char );
 				strcpy( tmp_section->section_name , new_section );
-				tmp_new_section = strdup( Lexical.str_up  ( new_section , strlen( new_section ) ) );
+				copy_upper_name( tmp_new_section , new_section );
 				return __GIM_OK;
 			}
 		}
@@ -972,9 +974,9 @@ _gim_flag	gim_prsr_obj::RenameSection( const char * old_section , const char * n
 _gim_flag	gim_prsr_obj::RenameKey( const char * section , const char * old_key , const char * new_key ) {
 	prsr_kvalue_section	* tmp_section;
 	prsr_kvalue_field	* tmp_field;
-	char * tmp_section_name;
-	char * tmp_old_key_name;
-	char * tmp_new_key_name;
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	char tmp_old_key_name [ GIM_PRSR_NAME_BUF ];
+	char tmp_new_key_name [ GIM_PRSR_NAME_BUF ];
 	if ( prsr_obj == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::RenameKey" , kv_msg( "No parser object defined" , section , old_key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
@@ -992,9 +994,9 @@ _gim_flag	gim_prsr_obj::RenameKey( const char * section , const char * old_key ,
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::RenameKey" , kv_msg( "Old key is NULL" , section , old_key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
 	}
-	tmp_section_name	= strdup( Lexical.str_up  ( section	, strlen( section ) ) );
-	tmp_old_key_name    = strdup( Lexical.str_down( old_key	, strlen( old_key ) ) );
-	tmp_new_key_name    = strdup( Lexical.str_down( new_key	, strlen( new_key ) ) );
+	copy_upper_name( tmp_section_name , section );
+	copy_key_name( tmp_old_key_name , old_key );
+	copy_key_name( tmp_new_key_name , new_key );
 	if ( tmp_section != NULL ) {
 		for( ; tmp_section != NULL ; tmp_section = tmp_section->next_section ) {
 			if( ! strcmp(  tmp_section_name , tmp_section->section_name ) ) {
@@ -1080,7 +1082,7 @@ _gim_flag	gim_prsr_obj::CopySection( gim_prsr_obj * from , const char * section_
 	AddSection( tmp_section->section_name );
 	if ( tmp_section->first_field != NULL ) {
 		for( tmp_field = tmp_section->first_field ; tmp_field ; tmp_field = tmp_field->next_field ) {
-			AddKey( strdup( tmp_section->section_name ) , strdup( tmp_field->key ) , strdup( tmp_field->str_value ) );
+			AddKey( tmp_section->section_name , tmp_field->key , tmp_field->str_value );	/* AddKey copies the strings */
 			
 		}
 	}
@@ -1091,10 +1093,10 @@ _gim_flag	gim_prsr_obj::CopySection( gim_prsr_obj * from , const char * section_
 _gim_flag	gim_prsr_obj::AddKeyComment( const char * section_name , const char * key , _gim_flag	position , const char * comment ) {
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
 	prsr_kvalue_field	* tmp_field;
-	char * tmp_section_name;
-	char * tmp_key_name;
-	tmp_section_name = strdup( gim_section_key( section_name ) );
-	tmp_key_name     = strdup( Lexical.str_down( key          , strlen( key          ) ) );
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	char tmp_key_name [ GIM_PRSR_NAME_BUF ];
+	copy_section_name( tmp_section_name , section_name );
+	copy_key_name( tmp_key_name , key );
 	if ( comment == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::AddKeyComment" , kv_msg( "Comment must not be NULL. I cannot add this comment" , section_name , key ) , __GIM_ERROR );
 		return __GIM_NOT_OK;
@@ -1124,9 +1126,9 @@ _gim_flag	gim_prsr_obj::AddKeyComment( const char * section_name , const char * 
 _gim_flag	gim_prsr_obj::AddSectionComment( const char * section_name , _gim_flag position , char * comment ) {
 	prsr_kvalue_section	* tmp_section = prsr_obj->first_section;
 	prsr_kvalue_field	* tmp_field;
-	char * tmp_section_name;
-	char * tmp_key_name;
-	tmp_section_name = strdup( gim_section_key( section_name ) );
+	char tmp_section_name [ GIM_PRSR_NAME_BUF ];
+	char tmp_key_name [ GIM_PRSR_NAME_BUF ];
+	copy_section_name( tmp_section_name , section_name );
 	if ( comment == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_prsr_obj::AddKeyComment" , kv_msg( "Comment must not be NULL. I cannot add this comment" , section_name , NULL ) , __GIM_ERROR );
 		return __GIM_NOT_OK;

@@ -17,6 +17,7 @@ libgim_include_HEADERS = \
 	gim_doxygen.h           \
 	gim_environment.h           \
 	gim_error.h           \
+	gim_queue.h    \
 	gim_ai_train.h    \
 	gim_rpi_gpio.h    \
 	gim_serial.h    \
@@ -50,6 +51,7 @@ libgim_include_HEADERS = \
 	gim_sha512.h           \
 	gim_signal.h           \
 	gim_string.h           \
+	gim_tokenizer.h           \
 	gim_time.h           \
 	gim_version.h           \
 	gim_list.h           \

@@ -44,6 +44,13 @@
 #ifndef _GIM_PRSR_H_
 #define _GIM_PRSR_H_
 
+	/*	Limits of the key/value file (characters, without the terminating zero). They are used by the
+		struct below, by the lexer (gim_lexical.cc, token buffer) and by the checks of gim_kvalue.cc.
+		A value longer than GIM_PRSR_VALUE_MAX is refused by the lexer (syntax error), never cut. */
+	#define GIM_PRSR_SECTION_MAX	63
+	#define GIM_PRSR_KEY_MAX		63
+	#define GIM_PRSR_VALUE_MAX		255
+
 	/*!	\struct		prsr
 		\warning	\n <b>It is not possible to use directly this struct.</b>
 		\internal
@@ -64,7 +71,7 @@
 		\brief		This struct is the section node (section) of a configuration file in memory
 	*/
 	struct prsr_kvalue_section {
-		char	section_name[64];	/*!<	The name of this section	*/
+		char	section_name[GIM_PRSR_SECTION_MAX + 1];	/*!<	The name of this section	*/
 		char		comment[10240];		/*!<	The comment */
 		_gim_flag	comment_position;	/*!<	The comment position */
 		struct prsr_kvalue_field	* first_field;	/*!<	If it is not \a NULL it is the first key in section	*/
@@ -77,10 +84,10 @@
 		\brief		This struct is tha key node (key) of a configuration file in memory
 	*/
 	struct prsr_kvalue_field {
-		char		key[32];			/*!<	The nema of the key	*/
+		char		key[GIM_PRSR_KEY_MAX + 1];			/*!<	The name of the key	*/
 		_gim_flag	key_type;			/*!<	The type of the key	*/
 		int			int_value;			/*!<	The int value	*/
-		char		str_value[64];		/*!<	The string value */
+		char		str_value[GIM_PRSR_VALUE_MAX + 1];	/*!<	The string value */
 		char		comment[10240];		/*!<	The comment */
 		_gim_flag	comment_position;	/*!<	The comment position */
 		struct prsr_kvalue_field	* next_field;	/*!<	If it is not \a NULL it is the next key of the section	*/

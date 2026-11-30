@@ -293,6 +293,7 @@ _gim_flag   gim_db_obj::read_tables( void ) {
 	for ( _gim_Uint8 c = 1 ; c <= db->tables_number ; c++ ) {
 		sprintf( DB_Tname , "tab%d_name" , c );
 		_gim_db_table * Ttmp = (_gim_db_table *)gim_memory->Alloc( sizeof( _gim_db_table ) , __GIM_MEM_DB_MAIN , __GIM_HIDE );
+		Ttmp->dirty = __GIM_NO;
 		Ttmp->Tstruct = new _gim_prsr;
 		Ttmp->Tdata = new _gim_prsr;
 		strcpy( Ttmp->name		, db->conf->GetKeySTR( "DB" , DB_Tname ) );
@@ -949,6 +950,56 @@ _gim_flag   gim_db_obj::string_to_flag( _gim_Uint8 index , _gim_flag context ) {
 
 
 
+/* A value of the database must be printable: printable ASCII (space to ~) and valid UTF-8 (letters with accents, symbols).
+   A control character (tab, new line, DEL, the C1 controls U+0080 to U+009F) and a byte that is not part of a valid UTF-8
+   sequence are refused: they would also break the .conf files, which are written one line per key.
+   Returns the position of the first byte that is not accepted, or -1 if the whole text is printable. */
+static int db_not_printable( const char * s ) {
+	const unsigned char * p = (const unsigned char *) s;
+	int i = 0;
+	while ( p[ i ] ) {
+		unsigned char c = p[ i ];
+		if ( ( c < 0x20 ) || ( c == 0x7F ) )
+			return i;
+		if ( c < 0x80 ) {
+			i++;
+			continue;
+		}
+		int n = 0;
+		unsigned char lo = 0x80 , hi = 0xBF;		/* range of the first continuation byte */
+		if ( ( c >= 0xC2 ) && ( c <= 0xDF ) ) {
+			n = 1;
+			if ( c == 0xC2 )
+				lo = 0xA0;			/* C2 80..9F are the C1 control characters */
+		}
+		else if ( ( c >= 0xE0 ) && ( c <= 0xEF ) ) {
+			n = 2;
+			if ( c == 0xE0 )
+				lo = 0xA0;			/* no overlong forms */
+			if ( c == 0xED )
+				hi = 0x9F;			/* no surrogates */
+		}
+		else if ( ( c >= 0xF0 ) && ( c <= 0xF4 ) ) {
+			n = 3;
+			if ( c == 0xF0 )
+				lo = 0x90;
+			if ( c == 0xF4 )
+				hi = 0x8F;			/* up to U+10FFFF */
+		}
+		else
+			return i;
+		for ( int k = 1 ; k <= n ; k++ ) {
+			unsigned char b = p[ i + k ];
+			if ( b == 0 )
+				return i;
+			if ( ( b < ( ( k == 1 ) ? lo : 0x80 ) ) || ( b > ( ( k == 1 ) ? hi : 0xBF ) ) )
+				return i;
+		}
+		i += n + 1;
+	}
+	return -1;
+}
+
 _gim_flag	gim_db_obj::gdbs_execute( void ) {
 	if ( ! gdbs_script->items() ) {
 		gim_error->Set( GIM_ERROR_WARNING , "gim_db_obj::gdbs_execute" , "Script list is empty. Nothing to do." );
@@ -1036,6 +1087,19 @@ _gim_flag	gim_db_obj::gdbs_execute( void ) {
 						break;
 					}
 					if ( table_exist( line->fparameter ) == __GIM_YES ) {
+						/* the values come first: a record with a character that is not printable is refused whole */
+						bool bad_value = false;
+						for ( _gim_Uint8 vi = 1 ; vi <= line->ins->items() ; vi++ ) {
+							_gim_gdbs_line_insert * Tchk = (_gim_gdbs_line_insert *) line->ins->get_item( vi );
+							if ( ( Tchk != NULL ) && ( db_not_printable( Tchk->value.value.Char ) >= 0 ) ) {
+								gim_error->Set( GIM_ERROR_CRITICAL , "gim_db_obj::gdbs_execute" , "INSERT: field %s has a character that is not printable: the record is refused" , Tchk->label );
+								bad_value = true;
+							}
+						}
+						if ( bad_value ) {
+							result = __GIM_ERROR;
+							break;
+						}
 						char H[128];
 						strcpy( db->pin_table , line->fparameter );
 						db->pin = __GIM_YES;
@@ -1126,6 +1190,10 @@ _gim_flag	gim_db_obj::gdbs_execute( void ) {
 						else {
 							
 						}
+						/* The record is only used to build the hash: the data are in Tdata. Its values are freed by the list
+						   (they were allocated with gim_memory), the record here: they used to stay allocated for ever. */
+						delete Trec->values;
+						gim_memory->Free( Trec );
 						strcpy( db->pin_table , "" );
 						db->pin = __GIM_NO;
 						db->Ttab = NULL;
@@ -1224,6 +1292,7 @@ _gim_flag gim_db_obj::make_create_table( char * table_name ) {
 	gim_error->Set( GIM_ERROR_DEBUG , "gim_db_obj::make_create_table" , "Executing CREATE TABLE [%s]..." , table_name );
 	char	DB_Tname[32];
 	_gim_db_table * Ttmp = (_gim_db_table *)gim_memory->Alloc( sizeof( _gim_db_table ) , __GIM_MEM_DB_MAIN , __GIM_HIDE );
+	Ttmp->dirty = __GIM_NO;
 	strcpy( Ttmp->name		, table_name );
 	strcpy( Ttmp->comment   , "" );
 	strcpy( Ttmp->name	, lex->char_subst( table_name , ' ' , '_' ) );
@@ -1468,6 +1537,11 @@ _gim_db_table * gim_db_obj::table_at( _gim_Uint8 index ) {
 // op_name is the command name used in the messages ("INSERT" or "UPDATE").
 static _gim_flag db_normalise( const char * op_name , _gim_db_field * f , const char * given , char * out ) {
 	char * end = NULL;
+	int bad = db_not_printable( given );
+	if ( bad >= 0 ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_db_obj::db_normalise" , "%s: field %s: the value has a character that is not printable (byte %d)" , op_name , f->name , bad + 1 );
+		return __GIM_ERROR;
+	}
 	if ( f->type == GIM_DB_TYPE_INT ) {
 		long v = strtol( given , &end , 10 );
 		if ( ( end == given ) || ( *end != '\0' ) ) {
@@ -1578,6 +1652,34 @@ static int db_collect( _gim_db_table * t , int ncond , const _gim_db_cond * cond
 	return count;
 }
 
+/* PERMANENT tables: write now, or mark dirty while the deferred mode is on (see flush() in gim_db.h). */
+void gim_db_obj::save_table( _gim_db_table * t ) {
+	if ( db->type != GIM_DB_PERMANENT )
+		return;
+	if ( deferred == __GIM_YES ) {
+		t->dirty = __GIM_YES;
+		return;
+	}
+	t->Tdata->Write();
+	t->Tstruct->Write();
+	t->dirty = __GIM_NO;
+}
+
+void gim_db_obj::save_dirty( void ) {
+	if ( db->type != GIM_DB_PERMANENT || db->tables == NULL )
+		return;
+	db->tables->rewind();
+	for ( _gim_int32 c = 0 ; c < db->tables_number ; c++ ) {
+		_gim_db_table * t = (_gim_db_table *)db->tables->get_item();
+		if ( t != NULL && t->dirty == __GIM_YES ) {
+			t->Tdata->Write();
+			t->Tstruct->Write();
+			t->dirty = __GIM_NO;
+		}
+		db->tables->next_item();	// get_item() does not move the cursor
+	}
+}
+
 _gim_flag gim_db_obj::insert_record( const char * table_name , _gim_Uint8 n , const char ** fields , const char ** values ) {
 	_gim_db_table * t = seek_table( (char *) table_name );
 	if ( t == NULL ) {
@@ -1680,10 +1782,7 @@ _gim_flag gim_db_obj::insert_record( const char * table_name , _gim_Uint8 n , co
 
 	t->items++;
 	t->Tstruct->ChangeKey( "TABLE" , "items" , t->items );
-	if ( db->type == GIM_DB_PERMANENT ) {
-		t->Tdata->Write();
-		t->Tstruct->Write();
-	}
+	save_table( t );
 	gim_error->Set( GIM_ERROR_MESSAGE , "gim_db_obj::insert_record" , "INSERT: record added to [%s] (items %d)" , t->name , t->items );
 	return __GIM_OK;
 }
@@ -1823,8 +1922,7 @@ _gim_flag gim_db_obj::update_record( const char * table_name , _gim_Uint8 ncond 
 		}
 	}
 
-	if ( db->type == GIM_DB_PERMANENT )
-		t->Tdata->Write();
+	save_table( t );
 	*updated = n;
 	gim_error->Set( GIM_ERROR_MESSAGE , "gim_db_obj::update_record" , "UPDATE: %d record(s) changed in [%s]" , n , t->name );
 	gim_memory->Free( names );
@@ -1862,10 +1960,7 @@ _gim_flag gim_db_obj::delete_record( const char * table_name , _gim_Uint8 ncond 
 	if ( n > 0 ) {
 		t->items -= n;
 		t->Tstruct->ChangeKey( "TABLE" , "items" , t->items );
-		if ( db->type == GIM_DB_PERMANENT ) {
-			t->Tdata->Write();
-			t->Tstruct->Write();
-		}
+		save_table( t );
 	}
 	*deleted = n;
 	gim_error->Set( GIM_ERROR_MESSAGE , "gim_db_obj::delete_record" , "DELETE: %d record(s) removed from [%s] (items %d)" , n , t->name , t->items );
@@ -2158,6 +2253,14 @@ static int db_csv_blank( const char * line , int len ) {
 }
 
 _gim_flag gim_db_obj::import_csv( const char * table_name , const char * path , int * imported , char * sha256_hex ) {
+	/* Every row used to rewrite the PERMANENT table. The import runs in deferred mode and writes once, at the end,
+	   whatever the way out (success, refused file, failed insert): the guard restores the mode and flushes. */
+	struct defer_guard {
+		gim_db_obj * d;
+		_gim_flag was;
+		defer_guard( gim_db_obj * dd ) : d( dd ) { was = d->is_deferred(); d->set_deferred( __GIM_YES ); }
+		~defer_guard() { d->set_deferred( was ); }
+	} guard( this );
 	*imported = 0;
 	sha256_hex[ 0 ] = '\0';
 	_gim_db_table * t = seek_table( (char *) table_name );
@@ -2276,8 +2379,8 @@ _gim_flag gim_db_obj::import_csv( const char * table_name , const char * path , 
 						gim_error->Set( GIM_ERROR_CRITICAL , "gim_db_obj::import_csv" , "IMPORT: line %d, field %s is empty" , lineno , colf[ c ]->name );
 						status = __GIM_ERROR;
 					}
-					else if ( strlen( fields[ c ] ) > 63 ) {
-						gim_error->Set( GIM_ERROR_CRITICAL , "gim_db_obj::import_csv" , "IMPORT: line %d, field %s is longer than 63 characters" , lineno , colf[ c ]->name );
+					else if ( strlen( fields[ c ] ) > GIM_PRSR_VALUE_MAX ) {
+						gim_error->Set( GIM_ERROR_CRITICAL , "gim_db_obj::import_csv" , "IMPORT: line %d, field %s is longer than %d characters" , lineno , colf[ c ]->name , GIM_PRSR_VALUE_MAX );
 						status = __GIM_ERROR;
 					}
 					else if ( db_normalise( "IMPORT" , colf[ c ] , fields[ c ] , tmp ) != __GIM_OK )

@@ -2,9 +2,21 @@
 
 Istruzioni per chi lavora su Gim (libreria C++ e tool collegati). Le regole qui valgono per ogni sessione e ogni PC.
 
+## Regole d'oro (leggere sempre per prime)
+
+1. **Il progetto sta sulla chiavetta** e si usa su più PC (lettera `I:` o `E:`). Niente percorsi assoluti nei file condivisi.
+2. **Guardare la modalità del PC** nell'output di avvio (`scripts/inizio_sessione.ps1`). In modalità `readonly` (PC senza strumenti) **non compilare e non lanciare test**: solo leggere, documentare, pianificare.
+3. **Da adesso si usa solo `gkmake`** per compilare, costruire, testare e impacchettare, lanciato dalla cartella del progetto. Non lanciare a mano `make`, `mingw32-make`, `xc8-cc`, `cmake`, `ninja`. Un hook blocca `ninja`, `cmake --build`, `make` e `mingw32-make` (vedi sotto). Unica eccezione: i test standalone si compilano con `g++` come scritto in fondo al file del test.
+4. **Nella libreria, log solo con `gim_error`**, mai `printf`/`puts`/`std::cout`. Un hook lo segnala a ogni modifica.
+5. **Nuovi `.cc`/`.h` anche in `Makefile.am`.** Un hook lo segnala.
+6. **Prima le classi di Gim**, leggendone il sorgente (tabella più sotto).
+7. **Commit e push solo su richiesta esplicita.** A fine sessione aggiornare `SYNC/HANDOFF.md`.
+
+**Controlli automatici (non serve ricordarli, girano da soli):** `scripts/controllo_regole.py`, chiamato da tre hook in `.claude/settings.json`: a ogni messaggio dell'utente ripresenta al modello le regole d'oro e le regole "Se sei Haiku" (lette dai `CLAUDE.md`, quindi sempre aggiornate); prima di ogni comando Bash blocca le build fuori da gkmake; dopo ogni modifica di file segnala output diretto, libreria standard senza commento che ne spieghi il motivo e file mancanti in `Makefile.am` e dal pre-commit di git (`.git/hooks/pre-commit`). Richiede Python; su un PC senza Python i controlli vengono saltati con un avviso e il lavoro non si blocca. Se un hook ferma un'azione, il messaggio spiega il motivo: seguirlo invece di aggirarlo.
+
 **All'inizio di ogni sessione:** leggere `SYNC/HANDOFF.md` (stato e passi per riprendere). Lo script `scripts/inizio_sessione.ps1` è lanciato automaticamente dall'hook `SessionStart` in `.claude/settings.json`; se l'output non compare, lanciarlo a mano.
 
-**Controllo della modifica (da fare su ogni PC):** verificare che `.claude/settings.json` contenga un hook `SessionStart` che esegue `scripts/inizio_sessione.ps1`. Se manca, aggiungerlo come nel file di Gim. Il file non è in git: va copiato insieme alla cartella.
+**Controllo della modifica (da fare su ogni PC):** verificare che `.claude/settings.json` contenga un hook `SessionStart` che esegue `scripts/inizio_sessione.ps1`. Se manca, aggiungerlo come nel file di Gim. Il file è nel repository (e sulla chiavetta) dal commit `53c9930`.
 
 ## Metodo di lavoro: usare le classi di Gim
 
@@ -28,8 +40,9 @@ La colonna "Thread-safe" dice cosa è stato verificato leggendo il sorgente.
 | log e messaggi | `gim_error_obj` | `set(tipo, funzione, messaggio, valore)`, `Set(tipo, funzione, formato, ...)`, `app(tipo, funzione, formato, ...)` | sì: lock su `gim_global_lock()` |
 | cifratura del flusso | `gim_cryptography_obj` | `derive_key()` (const), `apply_stream()` e `apply_stream_parallel()` (statici) | sì per i metodi statici; `advanced_password_nonce()` scrive su `gim_interface`: **no** |
 | opzioni da riga di comando | `gim_getopt_obj` | `scanopt()`, `search()` | non verificato |
+| file di configurazione chiave/valore (`.conf`) | `gim_prsr_obj` | `Read()`, `GetKeySTR()`, `GetKeyINT()`, `GetKeyFLT()`, `GetKeyFLAG()`, `GetHowManyKey()`, `GetKeyName()`, `Down()` | per istanze separate. Le `Get*` non allocano più (test `test/gim_prsr_get_test.cc`, 50000 giri senza crescita di memoria). `gim_section_key()` usa `thread_local`. **Non ha distruttore**: chiamare `Down()` prima di `delete`. **No** per la scrittura: `AddSection`/`AddKey`/`ChangeKey`/`DelKey` e la lettura del lessico (`gim_lexical.cc`) fanno ancora `strdup` non liberati |
 
-**Classi non verificate:** tutte le altre (per esempio `gim_list_obj`, `gim_directory_obj`, `gim_kvalue`, `gim_interface_obj`, `gim_serial_obj`, `gim_db_obj`, `gim_html_obj`, `gim_identity_obj`). Prima di usarle in codice concorrente, leggerne il sorgente.
+**Classi non verificate:** tutte le altre (per esempio `gim_list_obj`, `gim_directory_obj`, `gim_prsr_obj` (solo le `Get*` sono verificate, vedi sopra), `gim_interface_obj`, `gim_serial_obj`, `gim_db_obj`, `gim_html_obj`, `gim_identity_obj`). Prima di usarle in codice concorrente, leggerne il sorgente.
 
 ### Regole
 
@@ -54,11 +67,14 @@ La prima versione usava `std::thread` e `fopen`. Verificando le classi sono emer
 
 Per tutto ciò che riguarda Gim (scrivere codice, compilare, provare, eseguire, impacchettare), si usano prima le classi e i tool di Gim, prima di qualsiasi altra scelta.
 
-- **Build:** prima `gkmake`. Non usare `cmake --build` o altri strumenti al suo posto senza motivo scritto.
+- **Build:** solo `gkmake`. Non lanciare `cmake --build`, `make`, `mingw32-make`, `xc8-cc` o altri strumenti al suo posto: gkmake li lancia da solo quando servono (per esempio `mingw32-make` per PicGIMX). Il controllo è in `scripts/controllo_regole.py` (funzione `build_violation`).
 
 ### Uso di gkmake (verificato 2026-11-26)
 
-- Lanciare **`gkmake`** dal PATH, dalla cartella del progetto. Nel PATH c'è `build-mingw\gkmake.exe`. **Non** lanciare `build_e\gkmake.exe`: gkmake non può ricompilare sé stesso mentre è in esecuzione, e il link fallisce con "Permission denied".
+- **Quale comando lanciare:** solo `gkmake` (il nome, senza percorso), dalla cartella `Gim`. Su Proxima il nome risolve a `C:\Users\Danilo\.gim\bin\gkmake.exe`, la copia che il post-build aggiorna. Il PATH ha anche `build-mingw`, ma `.gim\bin` viene prima.
+- **Mai** lanciare un `gkmake.exe` dentro una cartella di build (`build-proxima\gkmake.exe`, `build_e\gkmake.exe`, `build-mingw\gkmake.exe`): gkmake compila se stesso in quella cartella, e mentre gira il file e' bloccato: il link fallisce con "Permission denied" e gkmake esce con 1.
+- **Progetti con Makefile** (per esempio PicGIMX): il comando di make e' una impostazione del PC, salvata con `gkmake -m <comando>` in `build.conf` (sezione TOOLS). Su Proxima: `gkmake -m mingw32-make` (GNU make di WinLibs, gia' installato). Senza `-m` si usa `make`. Se manca nel PATH, gkmake esce con 4.
+- **La cartella di build** (`build-proxima` su Proxima) e' dove si compila: si sceglie con `-K`, si salva in `build.conf`. Non e' la cartella da cui si lancia gkmake.
 - Opzioni: `-c` pulizia, `-d` documentazione, `-cd` pulizia poi documentazione, `-o` stampa la configurazione (sola lettura), `-h` aiuto.
 - La cartella di build è registrata in `C:\Users\asynt\.gim\gKmake\build.conf` (sezione GIM, chiave `gim::dir` = `E:/GitHub Asy/Gim/build_e`). Non modificarla a mano.
 - **Questo file sta nella cartella utente di questo PC, non sulla chiavetta.** Su un altro PC va registrato di nuovo: dalla cartella del progetto, `gkmake -K "<cartella di build>"` (vedi `gkmake -h`). Se gkmake dice "no build directory for project", è questo il passo che manca.
@@ -68,7 +84,8 @@ Per tutto ciò che riguarda Gim (scrivere codice, compilare, provare, eseguire, 
 - I documenti di progetto (es. `GimUI\CLAUDE.md`, con `i:\GitHub Asy\Gim`) riportano il percorso di un solo PC: vanno letti come "la cartella Gim sull'unità del PC in uso".
 - **Documentazione su Windows (2026-11-26):** `gkmake -d` esegue `documentation\make_doc.bat` (gkmake lo preferisce al comando in `.gkmake_conf`, vedi `gkmake/main.cc` ~riga 862), e quel file delega a `make_doc_modern.bat`: Doxygen con `gim_modern.css` e poi le card con `postprocess_cards.ps1`. Per avere l'aspetto moderno basta `gkmake -d`; non serve lanciare altro. Richiede **doxygen** e **Graphviz**: su questo PC `pacman -S mingw-w64-ucrt-x86_64-doxygen mingw-w64-ucrt-x86_64-graphviz`. Senza `dot` Doxygen non produce i grafici e stampa centinaia di errori `Failed to rename`. Su Linux `make_doc.sh` resta la versione vecchia (le card sono uno script PowerShell).
 - La documentazione richiede **doxygen**. Su questo PC è installato con `pacman -S mingw-w64-ucrt-x86_64-doxygen` (MSYS2 UCRT64). Se manca, gkmake stampa "Doxygen failed" e prosegue.
-- **Bug aperto:** gkmake esce con 0 anche quando il link o la documentazione falliscono. Controllare l'output, non il codice di uscita.
+- **Progresso per una GUI (2026-11-28):** `gkmake -p` scrive sullo stdout le righe `GKM_PHASE configure|build|install|doc|done` e `GKM_PROGRESS build <fatti> <totali>` (dalle righe `[n/m]` di ninja). Senza `-p` l'output non cambia. Il codice di uscita chiude la barra.
+- **Codici di uscita (2026-11-28):** 0 tutto ok; 1 configurazione, compilazione, link o installazione falliti; 2 documentazione fallita; 5 build interrotta (Ctrl+C: ninja scrive "interrupted by user"); 6 build riuscita ma con avvisi (righe con "warning:"). 3 nessun progetto da compilare (niente CMakeLists.txt ne' Makefile); 4 uno strumento necessario (cmake, o doxygen per -d) non e' nel PATH. `gkmake -q` fa anche una configurazione a secco per trovare le dipendenze mancanti (GTK4 ecc.). Il codice 2 non e' ancora provato su un progetto vero.
 - gkmake aggiorna da solo `.gkmake_conf` e `include\gim_gkmake.h` (contatori di build e data). Sono modifiche normali; non ripristinarle senza motivo.
 - **Build incrementale (2026-11-26):** i contatori di `gim_gkmake.h` li vede solo `src/gim_version.cc` (definisce `GIM_VERSION_INTERNAL`). Gli altri file usano `GIM_SUBMINOR` / `GIM_BUILD_LAST`, che ora chiamano `gim_version_subminor()` / `gim_version_build_last()`. Una build senza modifiche ricompila solo `gim_version.cc` e rifà i link (9 passi invece di 62). Non includere `gim_gkmake.h` in altri file, altrimenti torna a ricompilare tutto. La libreria porta il numero della build precedente, perché gkmake riscrive l'header dopo la build (comportamento di sempre).
 - **Build parallela:** con CMake gkmake passa `--parallel N`, con make `-jN`. `-t N` vale solo per l'esecuzione; `-T N` lo salva nella sezione dell'utente in `.gkmake_conf`. Senza opzioni Ninja usa comunque tutti i core.

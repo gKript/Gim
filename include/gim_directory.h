@@ -92,6 +92,13 @@
 			_gim_dir_item *			get_item( _gim_flag inc = 0 );
 			_gim_dir_item *			get_item_id( _gim_Uint32 id );
 			_gim_flag				free_item( _gim_dir_item * to_free );
+			/*! Removes a directory with everything in it: the files and the links (with gim_file_manager), the
+				sub-directories (first, recursively, without following the links) and then the directory itself.
+				A directory that does not exist is not an error: there is nothing to remove.
+				\param dir_name	the directory to remove
+				\return			__GIM_OK when the directory is gone, __GIM_NOT_OK when something could not be removed (the reason is logged)
+			*/
+			_gim_flag				remove_tree( const char * dir_name );
 
 		private:
 			_gim_Uint32				p_make( const char * dir_name , _gim_Uint16 level );

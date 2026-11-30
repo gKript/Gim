@@ -183,13 +183,13 @@
 			/*! Returns an upper case copy of the first len characters of a string.
 				\param line	the string
 				\param len	number of characters to convert
-				\return	the copy (allocated)
+				\return	the copy, in a per-thread slot of the library (valid for the next 16 calls, up to 511 characters): do not free it
 			*/
 			char *		str_up			( const char * line , int len );
 			/*! Returns a lower case copy of the first len characters of a string.
 				\param line	the string
 				\param len	number of characters to convert
-				\return	the copy (allocated)
+				\return	the copy, in a per-thread slot of the library (valid for the next 16 calls, up to 511 characters): do not free it
 			*/
 			char *		str_down		( const char * line , int len );
 			/*! Returns the string starting at an offset.
@@ -264,6 +264,6 @@
 	/*! Global lexical analyzer. */
 	extern prsr_lexical_class	Lexical;
 	/*! Tokens of the last tokenized line: Tok[0] is the first token, and so on. */
-	extern char					Tok[20][64];
+	extern char					Tok[20][GIM_PRSR_VALUE_MAX + 1];
 
 #endif /* _CNC_PRSR_LEXICAL_SCANNER_H_ */

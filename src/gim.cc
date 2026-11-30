@@ -180,7 +180,7 @@ void gim_obj::gim_release( void ) {
 	error			= NULL;
 	
 	gim_log			= NULL;
-	gim_error		= NULL;
+	gim_error		= &gim_error_fallback;	// never NULL: see gim_error.cc
 	internal_gim	= NULL;
 }
 
@@ -355,11 +355,39 @@ void 	gim_gkdp_obj::open( const char * filename ) {
 }
 
 
+void 	gim_gkdp_obj::open_buffer( const void * buffer ) {
+	char message[1024];
+	/* read only: the same reading as open(), only the source of the bytes is the buffer */
+	hand = NULL;
+	file_name[ 0 ] = '\0';
+	if ( buffer == NULL ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::open_buffer" , "The buffer cannot be NULL" , __GIM_ERROR );
+		return;
+	}
+	_gim_map map = (_gim_map) buffer;
+	map = hread( map );
+	if ( Lexical.str_equal( verify.hash , gim_checksum->md5( (char *)&(header) , sizeof( gim_file_header_struct) ) ) != __GIM_YES ) {
+		sprintf( message , "Gkp buffer header corrupted (readed %s)" , verify.hash );
+		/* CRITICAL, not FATAL: a package inside a program must not stop the program (see open_buffer in gim.h) */
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::open_buffer" , message , __GIM_NOT_OK );
+		return;
+	}
+	map = lread( map );
+	read_gkdp( map );
+	gim_error->set( "gim_gkdp_obj::open_buffer" , "GKDP opened from a buffer (read only)" );
+}
+
+
 void	gim_gkdp_obj::close( void ) {
 	char message[256];
-	sprintf( message , "Closing GKDP file [%s]" , hand->name );
-	gim_error->set( "gim_gkp_obj::gkdp_close" , message );
-	gim_file_manager->close( hand );
+	if ( hand != NULL ) {
+		sprintf( message , "Closing GKDP file [%s]" , hand->name );
+		gim_error->set( "gim_gkp_obj::gkdp_close" , message );
+		gim_file_manager->close( hand );
+		hand = NULL;
+	}
+	else
+		gim_error->set( "gim_gkp_obj::gkdp_close" , "Closing GKDP buffer" );
 	__GIM_CLEAR( &(header) , 1 , gim_file_header_struct );
 	destroy();
 	gim_error->set( "gim_gkp_obj::close" , "Closed" );

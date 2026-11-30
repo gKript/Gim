@@ -27,7 +27,7 @@
 
 	#include <gim/gim.h>
 	
-	#define	GKMAKE_VERSION			"0.8-5"
+	#define	GKMAKE_VERSION			"0.9"
 	#define MAKEFILE				"Makefile"
 	#define	GKMAKE_FILE_COUNTER		".gkmake_conf"
 	#define GKMAKE_INCLUDE			"_bmake.h"

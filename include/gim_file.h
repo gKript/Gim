@@ -579,7 +579,7 @@
 	- Using a \ref gim_file_obj after a failed open (name(), size(), load(), flush(), close()) dereferences a NULL handle.
 	  Check error() or check() first. close() on a failed object crashes.
 	- type() used a member that is never set: corrected on 2026-11-27, not compiled, it now uses the name of the handle. get_stat() always returns NULL.
-	- DELETE() returns __GIM_OK even when the system does not remove the file.
+	- DELETE() returned __GIM_OK even when the system did not remove the file. Corrected on 2026-11-30: it returns __GIM_NOT_OK and logs CRITICAL in that case.
 	- length() opens the file in text mode: on Windows the size of a file with CRLF line endings can differ from the bytes on disk.
 	- put() writes the string followed by a newline, for the buffered method only. The unbuffered method writes the string without the newline.
 	- flush() of the manager dereferences the entry of the handle without a check: a handle that is not in the list crashes the program (corrected on 2026-11-27, not compiled: now it returns an error).

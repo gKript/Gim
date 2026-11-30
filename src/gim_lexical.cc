@@ -44,8 +44,9 @@
 #include "../include/gim_file.h"
 
 prsr_lexical_class	Lexical;
-char 				Tok[20][64];
+char 				Tok[20][GIM_PRSR_VALUE_MAX + 1];
 SyntaxCoerence_obj	Syntax;
+static int			tokenizer_failed = 0;	/* set by tokenizer(), checked by scan(): an error of the tokenizer must stop the reading */
 
 char * 	prsr_lexical_class::get_line( FILE * fp ) {
 	static char line[PRSR_MAX_LINE];
@@ -84,7 +85,9 @@ _gim_flag	prsr_lexical_class::scan_line	( char * line ) {
 			return __END;
 		else if	( strlen( line ) == 1 )	
 			return __BLANK;
-		char * tmp = char_filter( strdup( line ) , ' ' );		// filter a copy: 'line' must keep its spaces
+		char filt[ PRSR_MAX_LINE ];
+			snprintf( filt , sizeof( filt ) , "%s" , line );	/* a copy: 'line' must keep its spaces */
+			char * tmp = char_filter( filt , ' ' );
 		if ( is_in_string ( tmp , "#" ) )
 			return __COMMENT;
 		else if	( is_in_string ( tmp , "<" ) )
@@ -107,7 +110,9 @@ _gim_flag	prsr_lexical_class::scan_line	( char * line ) {
 			return __END;
 		else if	( strlen( line ) == 1 ) 
 			return __BLANK;
-		char * tmp = char_filter( strdup( line ) , ' ' );		// filter a copy: 'line' must keep its spaces
+		char filt[ PRSR_MAX_LINE ];
+			snprintf( filt , sizeof( filt ) , "%s" , line );	/* a copy: 'line' must keep its spaces */
+			char * tmp = char_filter( filt , ' ' );
 		if	( is_in_string ( tmp , "<" ) )
 			return __TITLE_O ;
 		else if ( is_in_string ( tmp , "#" ) )
@@ -126,7 +131,9 @@ _gim_flag	prsr_lexical_class::scan_line	( char * line ) {
 			return __END;
 		else if	( strlen( line ) < 3 )	
 			return __BLANK;
-		char * tmp = char_filter( strdup( line ) , ' ' );		// filter a copy: 'line' must keep its spaces
+		char filt[ PRSR_MAX_LINE ];
+			snprintf( filt , sizeof( filt ) , "%s" , line );	/* a copy: 'line' must keep its spaces */
+			char * tmp = char_filter( filt , ' ' );
 		if ( is_in_string ( tmp , "#" ) )
 			return __COMMENT;
 		else if	( is_in_string ( tmp , "<" ) )
@@ -161,11 +168,16 @@ _gim_flag	prsr_lexical_class::scan( gim_prsr_obj * prsr ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::scan" , "Parser inizializzato ma il file non e' aperto" , __GIM_ERROR );
 		return __GIM_ERROR;
 	}
+	tokenizer_failed = 0;
 	while ( ! feof( prsr->prsr_obj->fp ) ) {
-		line = strdup( get_line ( prsr->prsr_obj->fp ) );
+		line = get_line ( prsr->prsr_obj->fp );
 		if ( lex_type == __LEX_A ) scan_a( line , prsr );
 		if ( lex_type == __LEX_B ) scan_b( line , prsr );
 		if ( lex_type == __LEX_C ) scan_c( line , prsr );
+	}
+	if ( tokenizer_failed ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::scan" , "a line has a value or a key longer than 255 characters, or too many tokens: the file is not read" , __GIM_ERROR );
+		return __SYNTAX_ERROR;
 	}
 	gim_error->set( "prsr_lexical_class::scan" , "finished" );
 	
@@ -178,12 +190,12 @@ void	prsr_lexical_class::scan_a( char * line , gim_prsr_obj * prsr ) {
 	switch ( scan_line ( line ) ) {
 		case __TITLE_O : {
 			char *tmp;
-			tmp = strdup( line );
+			tmp = line;
 			tokenizer( tmp , PRSR_LEX_SEPARATORS );
 			strcpy( prsr->prsr_obj->title , Tok[1] );
 			Syntax.Title = __GIM_OPEN;
 			char message[256];
-			sprintf( message , "Creating object : %s" , Tok[1] );
+			snprintf( message , sizeof( message ) , "Creating object : %s" , Tok[1] );
 			gim_error->set( "prsr_lexical_class::scan_a" , message );
 			break;
 		}
@@ -193,13 +205,13 @@ void	prsr_lexical_class::scan_a( char * line , gim_prsr_obj * prsr ) {
 		}
 		case __SECTION_O : {
 			char *tmp;
-			tmp = strdup( line );
+			tmp = line;
 			tokenizer( tmp , PRSR_LEX_SEPARATORS );
 			strcpy( last_section_open , Tok[1] );
 			Syntax.Section = __GIM_OPEN;
 			prsr->AddSection( Tok[1] );
 			char message[256];
-			sprintf( message , "Creating section : %s" , Tok[1] );
+			snprintf( message , sizeof( message ) , "Creating section : %s" , Tok[1] );
 			gim_error->set( "prsr_lexical_class::scan_a" , message );
 			break;
 		}
@@ -210,11 +222,11 @@ void	prsr_lexical_class::scan_a( char * line , gim_prsr_obj * prsr ) {
 		}
 		case __KEY : {
 			char *tmp;
-			tmp = strdup( line );
+			tmp = line;
 			tokenizer( tmp , PRSR_LEX_SEPARATORS );
 			prsr->AddKey( last_section_open , Tok[0] , Tok[1] );
 			char message[256];
-			sprintf( message , "Adding key %1s in section %s with value %s" , Tok[0] , last_section_open , Tok[1] );
+			snprintf( message , sizeof( message ) , "Adding key %1s in section %s with value %s" , Tok[0] , last_section_open , Tok[1] );
 			gim_error->set( "prsr_lexical_class::scan_a" , message );
 			break;
 		}
@@ -228,12 +240,12 @@ void	prsr_lexical_class::scan_b( char * line , gim_prsr_obj * prsr ) {
 	switch ( scan_line ( line ) ) {
 		case __TITLE_O : {
 			char *tmp;
-			tmp = strdup( line );
+			tmp = line;
 			tokenizer( tmp , PRSR_LEX_SEPARATORS );
 			strcpy( prsr->prsr_obj->title , Tok[1] );
 			Syntax.Title = __GIM_OPEN;
 			char message[256];
-			sprintf( message , "Creating object : %s" , Tok[1] );
+			snprintf( message , sizeof( message ) , "Creating object : %s" , Tok[1] );
 			gim_error->set( "prsr_lexical_class::scan_b" , message );
 			break;
 		}
@@ -243,17 +255,17 @@ void	prsr_lexical_class::scan_b( char * line , gim_prsr_obj * prsr ) {
 		}
 		case __KEY : {
 			char *tmp;
-			tmp = strdup( line );
+			tmp = line;
 			tokenizer( tmp , PRSR_LEX_SEPARATORS );
 			if ( prsr->ExistSection( Tok[0] ) == __GIM_NOT_EXIST ) {
 				prsr->AddSection( Tok[0] );
 				char message[256];
-				sprintf( message , "    section : %s" , Tok[0] );
+				snprintf( message , sizeof( message ) , "    section : %s" , Tok[0] );
 				gim_error->set( "prsr_lexical_class::scan_b" , message );
 			}
 			prsr->AddKey( Tok[0] , Tok[2] , Tok[3] );
 			char message[256];
-			sprintf( message , "        key %-15s : %s" , Tok[2] , Tok[3] );
+			snprintf( message , sizeof( message ) , "        key %-15s : %s" , Tok[2] , Tok[3] );
 			gim_error->set( "prsr_lexical_class::scan_b" , message );
 			break;
 		}
@@ -270,7 +282,7 @@ void	prsr_lexical_class::scan_c( char * line , gim_prsr_obj * prsr ) {
 		case __TITLE_O : {
 //			puts("Title o");
 			char *tmp;
-			tmp = strdup( line );
+			tmp = line;
 			tokenizer( tmp , PRSR_LEX_SEPARATORS );
 			strcpy( prsr->prsr_obj->title , Tok[1] );
 			Syntax.Title = __GIM_OPEN;
@@ -286,7 +298,7 @@ void	prsr_lexical_class::scan_c( char * line , gim_prsr_obj * prsr ) {
 		case __SECTION_O : {
 //			puts("Section o");
 			char *tmp;
-			tmp = strdup( line );
+			tmp = line;
 			tokenizer( tmp , PRSR_LEX_SEPARATORS );
 			strcpy( last_section_open , Tok[1] );
 			Syntax.Section = __GIM_OPEN;
@@ -304,7 +316,7 @@ void	prsr_lexical_class::scan_c( char * line , gim_prsr_obj * prsr ) {
 		case __KEY : {
 //			puts("Key");
 			char *tmp;
-			tmp = strdup( line );
+			tmp = line;
 			tokenizer( tmp , PRSR_LEX_SEPARATORS );
 			prsr->AddKey( last_section_open , Tok[0] , Tok[1] );
 			gim_error->Set( GIM_ERROR_MESSAGE , "prsr_lexical_class::scan_c" , "Adding key %1s in section %s with value %s" , Tok[0] , last_section_open , Tok[1] );
@@ -326,7 +338,7 @@ void	prsr_lexical_class::scan_lex_type( const char * filename ) {
 	tmpfp = fopen( filename , "rb" );
 	if ( tmpfp ) {
 		while ( ( ! feof ( tmpfp ) ) && ( lex_type == __LEX_UNKNOWN )  ) {
-			line = strdup( get_line ( tmpfp ) );
+			line = get_line ( tmpfp );
 			if ( is_in_string ( line , "<" ) )
 				title = __GIM_YES;
 			if ( title == __GIM_YES ) {
@@ -410,18 +422,18 @@ _gim_flag prsr_lexical_class::syntax_a( const char * filename ) {
 	Syntax.Section = __GIM_CLOSE;
 	Syntax.Feof    = __GIM_OFF;
 	while ( ( ( Syntax.Feof == __GIM_OFF ) && ( error == 0 ) ) ) {
-		line = strdup( get_line ( tmpfp ) );
+		line = get_line ( tmpfp );
 		switch ( scan_line ( line ) ) {
 			case __BLANK : {
 				if ( Syntax.Section == __GIM_OPEN ) {
-					sprintf( tmp_error , "blank line inside a section : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "blank line inside a section : %s::%d\n" , filename , Line_number );
 					gim_error->set( "prsr_lexical_class::syntax_a" , tmp_error );
 				}
 				break;
 			}
 			case __TITLE_O : {
 				if ( Syntax.Title == __GIM_OPEN ) {
-					sprintf( tmp_error , "received title twice : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "received title twice : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
@@ -430,7 +442,7 @@ _gim_flag prsr_lexical_class::syntax_a( const char * filename ) {
 			}
 			case __TITLE_C : {
 				if ( Syntax.Section == __GIM_OPEN ) {
-					sprintf( tmp_error , "received a title close with a section yet opened : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "received a title close with a section yet opened : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
@@ -441,21 +453,21 @@ _gim_flag prsr_lexical_class::syntax_a( const char * filename ) {
 			case __SECTION_O : {
 				char *tmp;
 				if ( Syntax.Section == __GIM_OPEN ) {
-					sprintf( tmp_error , "Syntax error : last section open : %s\n" , last_section_open );
+					snprintf( tmp_error , sizeof( tmp_error ) , "Syntax error : last section open : %s\n" , last_section_open );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
-					sprintf( tmp_error , "received open section twice : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "received open section twice : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
 				if ( Syntax.Title == __GIM_CLOSE ) {
-					sprintf( tmp_error , "received open section before a title : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "received open section before a title : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
-				tmp = strdup( line );
-				tokenizer( tmp , PRSR_LEX_SEPARATORS );
+				tmp = line;
+				if ( tokenizer( tmp , PRSR_LEX_SEPARATORS ) == __SYNTAX_ERROR ) error = __SYNTAX_ERROR;
 				if ( strlen( Tok[1] ) == 0 ) {
-					sprintf( tmp_error , "received a section open without a section name : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "received a section open without a section name : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
@@ -471,25 +483,25 @@ _gim_flag prsr_lexical_class::syntax_a( const char * filename ) {
 			case __KEY : {
 				char *tmp;
 				if ( Syntax.Section == __GIM_CLOSE ) {
-					sprintf( tmp_error , "received a key with no section open : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "received a key with no section open : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
-				tmp = strdup( line );
-				tokenizer( tmp , PRSR_LEX_SEPARATORS );
+				tmp = line;
+				if ( tokenizer( tmp , PRSR_LEX_SEPARATORS ) == __SYNTAX_ERROR ) error = __SYNTAX_ERROR;
 				if ( strlen( Tok[2] ) || strlen( Tok[3] ) || strlen( Tok[4] ) ) {
-					sprintf( tmp_error , "too much token in line : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "too much token in line : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
 				else {
 					if ( ( ! strlen( Tok[0] ) ) || ( ! strlen( Tok[1] ) ) ) {
 						if ( ! strlen( Tok[0] ) ) {
-							sprintf( tmp_error , "received a value without a key : %s::%d\n" , filename , Line_number );
+							snprintf( tmp_error , sizeof( tmp_error ) , "received a value without a key : %s::%d\n" , filename , Line_number );
 							gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 						}
 						if ( ! strlen( Tok[1] ) ) {
-							sprintf( tmp_error , "received a key without a value : %s::%d\n" , filename , Line_number );
+							snprintf( tmp_error , sizeof( tmp_error ) , "received a key without a value : %s::%d\n" , filename , Line_number );
 							gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 						}
 						gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , "I suggest to check the file" , __GIM_ERROR  );
@@ -502,19 +514,19 @@ _gim_flag prsr_lexical_class::syntax_a( const char * filename ) {
 				break;
 			}
 			case __SYNTAX_ERROR : {
-				sprintf( tmp_error , "unknow kind of line : %s::%d\n" , filename , Line_number );
+				snprintf( tmp_error , sizeof( tmp_error ) , "unknow kind of line : %s::%d\n" , filename , Line_number );
 				gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 				error = __SYNTAX_ERROR;
 			}
 			case __END : {
 				if ( Syntax.Title == __GIM_CLOSE ) {
-					sprintf( tmp_error , "received the end of file before a title : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "received the end of file before a title : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
 				if ( strlen( line ) && ( is_in_string( ']' , line ) ) )	Syntax.Section = __GIM_CLOSE;
 				if ( Syntax.Section == __GIM_OPEN ) {
-					sprintf( tmp_error , "unespectly received the end of file with a section yet opened : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "unespectly received the end of file with a section yet opened : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_a" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
@@ -541,18 +553,18 @@ _gim_flag prsr_lexical_class::syntax_b( const char * filename ) {
 	Syntax.Section = __GIM_CLOSE;
 	Syntax.Feof    = __GIM_OFF;
 	while ( ( ( Syntax.Feof == __GIM_OFF ) && ( error == 0 ) ) ) {
-		line = strdup( get_line ( tmpfp ) );
+		line = get_line ( tmpfp );
 //		puts(line);
 		switch ( scan_line ( line ) ) {
 			case __BLANK : {
 				if ( Syntax.Section == __GIM_OPEN )
-					sprintf( tmp_error , "blank line inside a section : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "blank line inside a section : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_WARNING , "prsr_lexical_class::syntax_b" , tmp_error , __GIM_ERROR );
 				break;
 			}
 			case __TITLE_O : {
 				if ( Syntax.Title == __GIM_OPEN ) {
-					sprintf( tmp_error , "received title twice : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "received title twice : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_b" , tmp_error , __GIM_ERROR  );
 					error = __SYNTAX_ERROR;
 				}
@@ -561,7 +573,7 @@ _gim_flag prsr_lexical_class::syntax_b( const char * filename ) {
 			}
 			case __TITLE_C : {
 				if ( ever_key == __GIM_NO ) {
-					sprintf( tmp_error , "no key defined in this file : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "no key defined in this file : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_b" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
@@ -571,25 +583,25 @@ _gim_flag prsr_lexical_class::syntax_b( const char * filename ) {
 			}
 			case __KEY : {
 				char *tmp;
-				tmp = strdup( line );
-				tokenizer( tmp , PRSR_LEX_SEPARATORS );
+				tmp = line;
+				if ( tokenizer( tmp , PRSR_LEX_SEPARATORS ) == __SYNTAX_ERROR ) error = __SYNTAX_ERROR;
 				if ( ( strlen( Tok[1] ) ) || ( strlen( Tok[4] ) ) ) {
-					sprintf( tmp_error , "too much token in line : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "too much token in line : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_b" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
 				else {
 					if ( ( ! strlen( Tok[0] ) ) || ( ! strlen( Tok[2] ) ) || ( ! strlen( Tok[3] ) ) ) {
 						if ( ! strlen( Tok[0] ) ) {
-							sprintf( tmp_error , "too much token in line : %s::%d\n" , filename , Line_number );
+							snprintf( tmp_error , sizeof( tmp_error ) , "too much token in line : %s::%d\n" , filename , Line_number );
 							gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_b" , tmp_error , __GIM_ERROR );
 						}
 						if ( ! strlen( Tok[2] ) ) {
-							sprintf( tmp_error , "received a key withonly the Father : %s::%d\n" , filename , Line_number );
+							snprintf( tmp_error , sizeof( tmp_error ) , "received a key withonly the Father : %s::%d\n" , filename , Line_number );
 							gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_b" , tmp_error , __GIM_ERROR );
 						}
 						if ( ! strlen( Tok[3] ) ) {
-							sprintf( tmp_error , "received a key without a value : %s::%d\n" , filename , Line_number );
+							snprintf( tmp_error , sizeof( tmp_error ) , "received a key without a value : %s::%d\n" , filename , Line_number );
 							gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_b" , tmp_error , __GIM_ERROR );
 						}
 						error = __SYNTAX_ERROR;
@@ -599,18 +611,18 @@ _gim_flag prsr_lexical_class::syntax_b( const char * filename ) {
 				break;
 			}
 			case __COMMENT : {
-					sprintf( tmp_error , "Found a comment : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "Found a comment : %s::%d\n" , filename , Line_number );
 					gim_error->set( "prsr_lexical_class::syntax_b" , tmp_error );
 				break;
 			}
 			case __SYNTAX_ERROR : {
-				sprintf( tmp_error , "unknow kind of line : %s::%d\n" , filename , Line_number );
+				snprintf( tmp_error , sizeof( tmp_error ) , "unknow kind of line : %s::%d\n" , filename , Line_number );
 				gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_b" , tmp_error , __GIM_ERROR );
 				error = __SYNTAX_ERROR;
 			}
 			case __END : {
 				if ( Syntax.Title == __GIM_CLOSE ) {
-					sprintf( tmp_error , "received the end of file before a title : %s::%d\n" , filename , Line_number );
+					snprintf( tmp_error , sizeof( tmp_error ) , "received the end of file before a title : %s::%d\n" , filename , Line_number );
 					gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_b" , tmp_error , __GIM_ERROR );
 					error = __SYNTAX_ERROR;
 				}
@@ -637,7 +649,7 @@ _gim_flag prsr_lexical_class::syntax_c( const char * filename ) {
 	Syntax.Section = __GIM_CLOSE;
 	Syntax.Feof    = __GIM_OFF;
 	while ( ( ( Syntax.Feof == __GIM_OFF ) && ( error == 0 ) ) ) {
-		line = strdup( get_line ( tmpfp ) );
+		line = get_line ( tmpfp );
 		switch ( scan_line ( line ) ) {
 			case __BLANK : {
 				if ( Syntax.Section == __GIM_OPEN ) 
@@ -672,8 +684,8 @@ _gim_flag prsr_lexical_class::syntax_c( const char * filename ) {
 					gim_error->Set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_c" , "received open section before a title : %s::%d\n" , filename , Line_number );
 					error = __SYNTAX_ERROR;
 				}
-				tmp = strdup( line );
-				tokenizer( tmp , PRSR_LEX_SEPARATORS );
+				tmp = line;
+				if ( tokenizer( tmp , PRSR_LEX_SEPARATORS ) == __SYNTAX_ERROR ) error = __SYNTAX_ERROR;
 				if ( strlen( Tok[1] ) == 0 ) {
 					gim_error->Set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_c" , "received a 'section open' without section name : %s::%d\n" , filename , Line_number );
 					error = __SYNTAX_ERROR;
@@ -693,8 +705,8 @@ _gim_flag prsr_lexical_class::syntax_c( const char * filename ) {
 					gim_error->Set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_c" , "received a 'key' without a 'section open' : %s::%d\n" , filename , Line_number );
 					error = __SYNTAX_ERROR;
 				}
-				tmp = strdup( line );
-				tokenizer( tmp , PRSR_LEX_SEPARATORS );
+				tmp = line;
+				if ( tokenizer( tmp , PRSR_LEX_SEPARATORS ) == __SYNTAX_ERROR ) error = __SYNTAX_ERROR;
 				if ( strlen( Tok[2] ) || strlen( Tok[3] ) || strlen( Tok[4] ) ) {
 					gim_error->Set( GIM_ERROR_CRITICAL , "prsr_lexical_class::syntax_c" , "too much tokens in line : %s::%d\n" , filename , Line_number );
 					error = __SYNTAX_ERROR;
@@ -741,17 +753,15 @@ _gim_flag prsr_lexical_class::syntax_c( const char * filename ) {
 
 
 char *	prsr_lexical_class::char_filter( char * from , char to_filter ) {
-	_gim_Uint32	a = 0 , b = 0, l =0;
-	char		* tmp;
-	l = strlen( from );
-	tmp = strdup( from );
-	for( ; a < l ; a++ ) {
-		if ( tmp[a] != to_filter ) {
-			from[b] = tmp[a];
+	/* in place: the characters that are not to_filter move forward; nothing is allocated */
+	_gim_Uint32	a = 0 , b = 0;
+	for ( a = 0 ; from[ a ] != '\0' ; a++ ) {
+		if ( from[ a ] != to_filter ) {
+			from[ b ] = from[ a ];
 			b++;
 		}
 	}
-	from[b] = '\0';
+	from[ b ] = '\0';
 	return from;
 }
 
@@ -767,7 +777,8 @@ char *	prsr_lexical_class::char_subst( char * from , char to_subst , char with )
 
 _gim_int8 prsr_lexical_class::tokenizer( char * line , const char * separator ) {
 	char				* tmp = NULL;
-	_gim_Uint8			l = 0;
+	char				buf[ PRSR_MAX_LINE + 2 ];	/* the copy of the line: tokenizer() does not change its argument */
+	size_t				l = 0;	/* a line can be longer than 255 characters: not 8 bits */
 	static unsigned int	i;
 	unsigned int		a , b = 0;
 	_gim_flag			after_equal = __GIM_NO;	/* after the first "=" the rest of the line is the value: only "#" (comment) ends it */
@@ -782,7 +793,7 @@ _gim_int8 prsr_lexical_class::tokenizer( char * line , const char * separator ) 
 		const char * eq = is_in_string( '=' , separator ) ? strchr( line , '=' ) : NULL;
 		if ( eq && ! memchr( line , '#' , eq - line ) ) {
 			size_t		p = 0 , o = 0;
-			tmp = (char *)malloc( strlen( line ) + 2 );
+			tmp = buf;
 			for ( ; line + p < eq ; p++ )
 				if ( line[p] != ' ' )
 					tmp[o++] = line[p];
@@ -791,11 +802,15 @@ _gim_int8 prsr_lexical_class::tokenizer( char * line , const char * separator ) 
 				;
 			strcpy( tmp + o , line + p );
 		}
-		else
-			tmp = strdup( char_filter( line , ' ' ) );
+		else {
+			tmp = buf;
+			snprintf( buf , sizeof( buf ) , "%s" , line );
+			char_filter( buf , ' ' );
+		}
 	}
 	else {
-		tmp = strdup( line );
+		tmp = buf;
+		snprintf( buf , sizeof( buf ) , "%s" , line );
 		gim_memory->caller = __GIM_MEM_OTHER ;
 	}
 	l = strlen( tmp ) - 1;
@@ -803,7 +818,7 @@ _gim_int8 prsr_lexical_class::tokenizer( char * line , const char * separator ) 
 	for( a = 0 ; a < l ; a++ ) {
 		if ( i > 19 ) {
 			gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::tokenizer" , "too much token in line" , __GIM_ERROR  );
-			return __SYNTAX_ERROR;
+			{ tokenizer_failed = 1; return __SYNTAX_ERROR; }
 		}
 		if ( after_equal == __GIM_YES )
 			is_sep = ( tmp[a] == '#' ) ? __GIM_YES : __GIM_NO;	// value: ( ) [ ] < > : % = are plain text
@@ -814,7 +829,7 @@ _gim_int8 prsr_lexical_class::tokenizer( char * line , const char * separator ) 
 				a = l;
 			}
 			else {
-				Tok[i][ ( b < 63 ) ? b : 63 ] = '\0';
+				Tok[i][ b ] = '\0';
 //				printf( "%d:%s - " , i , Tok[i] );
 				i++;
 				b=0;
@@ -823,8 +838,11 @@ _gim_int8 prsr_lexical_class::tokenizer( char * line , const char * separator ) 
 			}
 		}
 		else {
-			if ( b < 63 )
-				Tok[i][b] = tmp[a];
+			if ( b >= GIM_PRSR_VALUE_MAX ) {
+				gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::tokenizer" , "a value or a key is longer than 255 characters" , __GIM_ERROR );
+				{ tokenizer_failed = 1; return __SYNTAX_ERROR; }
+			}
+			Tok[i][b] = tmp[a];
 			b++;
 		}
 	}
@@ -838,27 +856,42 @@ _gim_int8 prsr_lexical_class::tokenizer( char * line , const char * separator ) 
 }
 
 
+/* The results of str_up() and str_down() are copied into one of GIM_STR_SLOTS buffers, kept per thread and used
+   in turn: a result stays valid for the next GIM_STR_SLOTS calls of the same thread. Nothing is allocated, nothing to free.
+   A string of 511 characters or more is cut (and logged): the callers pass names and values, which are shorter. */
+#define GIM_STR_SLOTS		16
+#define GIM_STR_SLOT_SIZE	512
+static char * str_slot( void ) {
+	static thread_local char slots[ GIM_STR_SLOTS ][ GIM_STR_SLOT_SIZE ];
+	static thread_local int next = 0;
+	char * s = slots[ next ];
+	next = ( next + 1 ) % GIM_STR_SLOTS;
+	return s;
+}
+
 char * prsr_lexical_class::str_up( const char * line , int len ) {
-	static char	* tmp = NULL;
+	char	* tmp = str_slot();
 	int		a = 0;		// int, not _gim_Uint8: with len > 255 an 8 bit index never reaches len
-	char	c = 0;
-	tmp = strdup( line );
-	for ( a = 0 ; a < len ; a++ ) {
-		c = tmp[a];
-		tmp[a] = toupper(c);
+	if ( len >= GIM_STR_SLOT_SIZE ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::str_up" , "string longer than 511 characters: cut" , __GIM_ERROR );
+		len = GIM_STR_SLOT_SIZE - 1;
 	}
+	snprintf( tmp , GIM_STR_SLOT_SIZE , "%s" , line );
+	for ( a = 0 ; a < len && tmp[ a ] ; a++ )
+		tmp[ a ] = (char) toupper( (unsigned char) tmp[ a ] );
 	return tmp;
 }
 
-char * prsr_lexical_class::str_down ( const char * line , int len ) {
-	static char	* tmp = NULL;
+char * prsr_lexical_class::str_down( const char * line , int len ) {
+	char	* tmp = str_slot();
 	int		a = 0;		// int, not _gim_Uint8: with len > 255 an 8 bit index never reaches len
-	char	c = 0;
-	tmp = strdup( line );
-	for ( a = 0 ; a < len ; a++ ) {
-		c = tmp[a];
-		tmp[a] = tolower(c);
+	if ( len >= GIM_STR_SLOT_SIZE ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::str_down" , "string longer than 511 characters: cut" , __GIM_ERROR );
+		len = GIM_STR_SLOT_SIZE - 1;
 	}
+	snprintf( tmp , GIM_STR_SLOT_SIZE , "%s" , line );
+	for ( a = 0 ; a < len && tmp[ a ] ; a++ )
+		tmp[ a ] = (char) tolower( (unsigned char) tmp[ a ] );
 	return tmp;
 }
 

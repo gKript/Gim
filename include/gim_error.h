@@ -271,7 +271,8 @@
 	};
 
 	/*! The global error object of Gim. */
-	extern gim_error_obj		* gim_error;
+	extern gim_error_obj		* gim_error;			/*!< never NULL: points to gim_error_fallback until a gim_obj exists */
+	extern gim_error_obj		gim_error_fallback;		/*!< used when no gim_obj exists (see gim_error.cc) */
 	/*! The most common errors, used by gim_error_obj::set( function , index ). */
 	extern gim_error_list_str	gim_error_list[];
 

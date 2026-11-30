@@ -12,7 +12,9 @@ Stato: aperto. Aggiornato 2026-11-22, dopo il commit f4494e9.
 - [ ] Il messaggio "gim_home_obj::up" senza nome applicazione resta CRITICAL: decidere.
 
 ## Thread e campionamento
-- [ ] gim_queue_obj (coda thread-safe), previsto per la lettura seriale.
+- [x] gim_queue_obj (coda thread-safe): include/gim_queue.h (solo prototipi, pimpl), src/gim_queue.cc, appoggiata a gim_list_obj; puntatori, chi libera e' il chiamante; test in test/gim_queue_test.cc (11 controlli ok). Da usare nella lettura seriale.
+- [ ] gim_mutex (classe di Gim): gim_queue e gim_log usano std::mutex; una classe di Gim sostituirebbe le due eccezioni.
+- [ ] gim_list_obj::del_item: ogni rimozione scrive un messaggio nel log e rinumera tutti gli elementi (O(n)). Con una coda lunga il pop costa e il log cresce: da sistemare in gim_list (e il messaggio ha il nome sbagliato, "add_item").
 - [ ] Controllo di sicurezza tra thread di gim_log e dei file (non ancora fatto).
 - [ ] Ramo Linux di sample(): lettura /proc/stat, non ancora provato.
 
@@ -350,3 +352,15 @@ Letti nel sorgente (`src/gim_getopt.cc`, `include/gim_getopt.h`). Non corretti, 
 - [ ] DA FARE: compilare e far girare `test/gim_string_test.cc` (deve dare 0 errori e nessun errore di memoria nel log), e compilare `gkdp`, `gkfp`, `gimstat` che usano `_gim_string`. Si fa su Proxima oppure su Ancarlo: entrambi sono spenti al momento (Proxima e a Genova, Ancarlo e qui ma spento).
 - [ ] Non thread-safe (nessun lock). I puntatori restituiti da `c_str()`, `left_find()` e `right_find()` valgono fino alla prossima modifica del testo.
 - [ ] Non coperti: codifica (hex, base64), iteratori, confronto senza distinzione maiuscole/minuscole.
+- [x] gkmake -q: controllo delle dipendenze fatto con una configurazione a secco (provato con una libreria inesistente: esce con 1). Vecchia nota: controllare anche le dipendenze del progetto. Oggi -q verifica gli strumenti di gkmake e la cartella di build, ma non GTK4 (o altre librerie): GimUI ha pkg_check_modules(GTK4 REQUIRED) e il controllo scatta solo in configurazione. Proposta: una configurazione a secco di CMake dentro -q (senza compilare), cosi' gli stessi errori compaiono prima della build.
+- [x] gkmake codici di uscita: 0, 1, 3, 4, 5, 6 provati; il 2 (documentazione) non ancora provato su un progetto con Doxygen.
+- [x] gkmake -m <comando>: il comando di make per i progetti con Makefile, impostato per PC (sezione TOOLS di build.conf). Provato con un Makefile di prova e mingw32-make. Da provare su PicGIMX (XC8 trovato, Makefile MPLAB in PicGIMX.X).
+- [ ] gkmake -p (progresso per GUI): provato su build di compilazione (GKM_PHASE configure/build/done, GKM_PROGRESS build n m). Da provare: le fasi install e doc. Da decidere: il progresso con generatori diversi da Ninja (make).
+- [x] gim_gkdp_obj::open_buffer (solo lettura): apre un GKDP gia' in memoria. Il buffer non viene copiato ne' liberato: deve restare valido fino a close(), perche' gli item presi puntano dentro. Test: test/gim_gkdp_buffer_test.cc (6 controlli ok). Un'intestazione corrotta e' CRITICAL (non FATAL), per non chiudere il programma che contiene il pacchetto.
+
+## gkmake: rimozione di un progetto (2026-11-30)
+- [ ] gkmake: opzione per disinstallare un progetto (voce #7 degli issue su GitHub). Usare `gim_directory_obj::remove_tree()` per la cartella di build, dopo aver tolto il progetto da `~\.gim\gKmake\build.conf`. Mai passare la cartella dei sorgenti, né `~\.gim` (contiene `PrivateKey` e `OtherKeys`). Chiedere conferma prima di cancellare.
+
+## Lettere accentate (2026-11-30)
+- [x] gim_string: upper() e lower() cambiano le lettere latine accentate in UTF-8 (U+00C0..U+00FE, escluse × e ÷, e ß senza maiuscola). Test in test/gim_string_test.cc (94 controlli, ALL OK).
+- [ ] gim_lexical: str_up() e str_down() sono ancora byte per byte: le lettere accentate non cambiano. Il tokenizzatore usa gim_string, ma va allineato.

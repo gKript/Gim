@@ -43,8 +43,27 @@
 #include "../include/gim.h"
 #include <stdlib.h>
 
-gim_error_obj		* gim_error;
+/* gim_error must never be NULL: a NULL pointer would crash inside set() when the log is used before a gim_obj exists
+   (or after it is released). Until then, and after gim_obj is released, the pointer points to this fallback object.
+   Its constructor only sets fields, so it is safe as a static object. Its messages are kept in memory and never shown. */
+gim_error_obj		gim_error_fallback;
+gim_error_obj		* gim_error = &gim_error_fallback;
 gim_time_obj		error_time;
+
+/* The log is written only when gim_log exists and is open. Without it the message stays in the memory list (see ladd). */
+static _gim_flag log_ready( void ) {
+	return ( gim_log != NULL && gim_log->is_open() == __GIM_YES ) ? __GIM_YES : __GIM_NO;
+}
+
+/* A fatal error closes the program. With a gim_obj this goes through its release (gim_obj::down).
+   Without one there is nothing to release, and the process must still stop: exit() is the only way left.
+   It is a standard call, not a Gim class, and it is used only on this path (a fatal error with no gim_obj). */
+static void gim_error_exit( int value ) {
+	if ( internal_gim != NULL )
+		internal_gim->down( value );
+	else
+		exit( value );
+}
 gim_error_list_str	gim_error_list [] = {
 {	0	,	GIM_SEPARATOR		,	0	,	"Initialization ok"																		} ,
 {	1	,	GIM_ERROR_MESSAGE	,	-1	,	"No memory list, starting initialization..." 											} ,
@@ -117,7 +136,7 @@ void	gim_error_obj::set	( const char * type , const char * function , const char
 		sprintf( mess , "ERROR : %s" , message );
 	else
 		strcpy( mess , message );
-	if ( gim_log->is_open() == __GIM_YES ) {
+	if ( log_ready() ) {
 		if ( first_in != NULL ) {
 			lflush();
 		}
@@ -145,7 +164,7 @@ void	gim_error_obj::set	( pid_t cur_pid , const char * type , const char * funct
 	snprintf( this->function , sizeof( this->function ) , "%s()" , function );
 	snprintf( this->message , sizeof( this->message ) , "%s" , message );
 	this->value	= value;
-	if ( gim_log->is_open() == __GIM_YES ) {
+	if ( log_ready() ) {
 		if ( first_in != NULL ) {
 			lflush();
 		}
@@ -230,7 +249,7 @@ void	gim_error_obj::set	( const char * function , int index ) {
 	snprintf( message , sizeof( message ) , "%s" , gim_error_list[index].message );
 	value = gim_error_list[index].value;
 	if ( index != 7 ) {
-		if ( gim_log->is_open() == __GIM_YES ) {
+		if ( log_ready() ) {
 			if ( first_in != NULL ) {
 				lflush();
 			}
@@ -251,7 +270,7 @@ void	gim_error_obj::set	( const char * function , int index ) {
 	if ( autoget )
 		get ();
 	if ( ( fatal == __GIM_YES )  &&  ( on_fatal_exit == __GIM_YES ) ) {
-		internal_gim->down( value );
+		gim_error_exit( value );
 	}
 }
 
@@ -266,7 +285,7 @@ void	gim_error_obj::get	( void ) {
 			fprintf ( stderr , "[%s] %s%-40s:#%2d: | %s \n" , error_time.process() , type , function , value , message );
 			fflush( stderr );
 			if ( ( ! ( strcmp ( type , GIM_ERROR_FATAL ) ) )  &&  ( on_fatal_exit == __GIM_YES ) )
-				internal_gim->down( value );
+				gim_error_exit( value );
 		}
 	}
 }
@@ -347,7 +366,8 @@ void		gim_error_obj::lflush( void ) {
 	while( cursor ) {
 		next = cursor->next;
 		if ( log_enable == __GIM_YES )
-			gim_log->addline_format( cursor->type , cursor->function , cursor->message , cursor->value );
+			if ( gim_log != NULL )
+				gim_log->addline_format( cursor->type , cursor->function , cursor->message , cursor->value );
 		free( cursor );
 		cursor = next;
 		cnt++;
@@ -361,20 +381,10 @@ void		gim_error_obj::lflush( void ) {
 
 
 const char *		gim_error_obj::char_filter( const char * from , char to_filter ) {
-	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
-	_gim_Uint32	a = 0 , b = 0, l =0;
-	static char * tmp;
-	tmp = NULL;		
-	l = strlen( from );
-	tmp = strdup( from );
-	for( ; a < l ; a++ ) {
-		if ( from[a] != to_filter ) {
-			tmp[b] = from[a];
-			b++;
-		}
-	}
-	tmp[b] = '\0';
-	return (const char *)from;
+	/* It removes nothing and returns the original text (see the errors page): the copy that was made here was
+	   never used and never freed, one allocation lost for every message. */
+	(void) to_filter;
+	return from;
 }
 
 /* for the programs: the function column shows the program name, so their lines are easy to tell apart in the log */

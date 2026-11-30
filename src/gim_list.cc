@@ -152,6 +152,12 @@ void		gim_list_obj::destroy_list( void ) {
 				Ls++;
 		}
 		gim_error->Set( GIM_ERROR_MESSAGE , "gim_list_obj::destroy_list" , "Deallocated : [%3d List items] [%3d Linked items]" , Ls , It );
+		/* the list is empty now: a second call (or the destructor after a call) must not free the same blocks again */
+		startlist = NULL;
+		endlist = NULL;
+		currentlist = NULL;
+		savelist = NULL;
+		item_counter = 0;
 	}
 }
 

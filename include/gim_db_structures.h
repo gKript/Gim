@@ -197,6 +197,7 @@
 
 		_gim_prsr		* Tstruct;		/*!< parser of the structure file */
 		_gim_prsr		* Tdata;		/*!< parser of the data file */
+		_gim_flag		dirty;			/*!< __GIM_YES when the table changed and is not on disk yet (PERMANENT, deferred mode) */
 
 	};
 

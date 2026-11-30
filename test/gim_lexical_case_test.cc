@@ -3,7 +3,8 @@
 //
 // Tests of prsr_lexical_class::str_up and str_down with strings longer than 255 characters.
 // Before 2026-11-26 the loop index was _gim_Uint8: with len > 255 it wrapped and the loop never ended.
-// Both functions return a strdup() copy: the caller frees it.
+// Since 2026-11-29 both functions return one of 16 per-thread slots of 512 bytes (see gim_lexical.cc):
+// nothing to free, and a string of 512 characters or more is cut to 511 (with a CRITICAL message).
 // Build: see the comment at the end of this file.
 
 #include "gim.h"
@@ -31,21 +32,22 @@ static int all_equal( const char * s , int len , char c ) {
 }
 
 int main( void ) {
-	const int lens[] = { 1 , 255 , 256 , 300 , 1000 };
+	gim_obj * gim = new gim_obj;	// str_up/str_down log through gim_error when they cut a string: Gim must be up
+	const int lens[] = { 1 , 255 , 256 , 300 , 511 , 1000 };
 	for ( int k = 0 ; k < (int)( sizeof( lens ) / sizeof( lens[ 0 ] ) ) ; k++ ) {
 		int len = lens[ k ];
 		char * src = (char *) malloc( len + 1 );
 		memset( src , 'A' , len );
 		src[ len ] = '\0';
+		int expect = len < 512 ? len : 511;	// longer strings are cut to the slot size
 		char * down = Lexical.str_down( src , len );
-		check( all_equal( down , len , 'a' ) , "str_down" , len );
+		check( all_equal( down , expect , 'a' ) , "str_down" , len );
 		char * up = Lexical.str_up( down , len );
-		check( all_equal( up , len , 'A' ) , "str_up" , len );
-		free( up );
-		free( down );
-		free( src );
+		check( all_equal( up , expect , 'A' ) , "str_up" , len );
+		free( src );					// up and down are library slots: not freed
 	}
 	printf( "\n%s (%d failures)\n" , failures ? "FAILED" : "ALL OK" , failures );
+	delete gim;
 	return failures ? 1 : 0;
 }
 

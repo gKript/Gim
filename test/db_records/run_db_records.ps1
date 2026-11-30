@@ -140,6 +140,9 @@ Expect 'csv: after the refused file nts2 still has 12'   $c '12 record(s) of 12 
 # the permanent databases were created by this test: remove them, so the next run starts clean
 if (Test-Path $permHome) { Remove-Item -Recurse -Force $permHome }
 if (Test-Path $dropHome) { Remove-Item -Recurse -Force $dropHome }
+# gim_db_deferred_test.cc (compiled by hand, see its comment) creates its databases in this folder
+$deferredHome = Join-Path $env:USERPROFILE '.gim\dbdeferred'
+if (Test-Path $deferredHome) { Remove-Item -Recurse -Force $deferredHome }
 
 Write-Output ""
 if ($failures -eq 0) { Write-Output "ALL OK" } else { Write-Output "$failures FAILED" }

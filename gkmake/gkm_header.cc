@@ -50,6 +50,8 @@ void print_help( void ) {
 	puts( "   -M (number >= 0)  Total build number." );
 	puts( "   -B (number >= 0)  Succesful build number." );
 	puts( "   -K (folder)       Build folder of this project, saved in ~/.gim/gKmake/build.conf (default: build-<host>)." );
+	puts( "   -m (command)      The make command for a project with a Makefile, saved for this machine in ~/.gim/gKmake/build.conf (default: make)." );
+	puts( "   -V (NAME=VALUE)   Environment variable for the builds of this project, saved in ~/.gim/gKmake/build.conf (for example -V XC8=path)." );
 	puts( "" );
 	puts( "  Build configurations:" );
 	puts( "   -t ([1-n])-   -   Make the project in multi thread with the specify cores number." );
@@ -66,7 +68,17 @@ void print_help( void ) {
 	puts( "   -o    -   -   -   Print the configuration file for this project." );
 	puts( "   -e    -   -   -   Edit the configuration file for this project." );
 	puts( "   -q    -   -   -   Status of the build environment: folders, cmake cache, tools copy, PATH. Exit 1 if something does not add up." );
+	puts( "   -p    -   -   -   Progress lines for a front end: GKM_PHASE and GKM_PROGRESS on the standard output." );
 	puts( "   -h    -   -   -   Print this help text." );
+	puts( "" );
+	puts( "  Exit codes (for scripts and front ends):" );
+	puts( "   0   -   Everything done, no warnings." );
+	puts( "   1   -   Configure, compile, link or install failed." );
+	puts( "   2   -   The documentation failed (Doxygen, Graphviz)." );
+	puts( "   5   -   The build was interrupted (Ctrl+C)." );
+	puts( "   6   -   The build is done, but with warnings." );
+	puts( "   3   -   Nothing to build here: no CMakeLists.txt and no Makefile." );
+	puts( "   4   -   A tool the build needs is not in the PATH (cmake, or doxygen for -d)." );
 	puts( "" );
 	puts( "  Example :" );
 	puts( "         gkmake -Ngkmake -Aasyntote -PGKM -P4" );

@@ -580,7 +580,10 @@ _gim_flag			gim_file_manager_obj::DELETE( const char * fname ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
 	if ( exist( fname ) == __GIM_EXIST ) {
 		char message[256];
-		remove( fname );
+		if ( remove( fname ) != 0 ) {
+			gim_error->Set( GIM_ERROR_CRITICAL , "gim_file_manager_obj::DELETE" , "[%s] not removed by the system" , fname );
+			return __GIM_NOT_OK;
+		}
 		sprintf( message , "[%s] Deleted !!!" , fname );
 		gim_error->set( "gim_file_manager_obj::DELETE" , message );
 		return __GIM_OK;

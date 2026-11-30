@@ -26,6 +26,7 @@ libgim_a_SOURCES = \
 	gim_enhanced.cc    \
 	gim_environment.cc    \
 	gim_error.cc    \
+	gim_queue.cc    \
 	gim_ai_train.cc    \
 	gim_rpi_gpio.cc    \
 	gim_serial.cc    \
@@ -58,6 +59,7 @@ libgim_a_SOURCES = \
 	gim_sha512.cc    \
 	gim_signal.cc    \
 	gim_string.cc    \
+	gim_tokenizer.cc    \
 	gim_time.cc    \
 	gim_version.cc    \
 	gim_list.cc    \

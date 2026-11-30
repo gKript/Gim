@@ -17,9 +17,9 @@ set(GIM_SOURCES
 	gim_gkp_file_list.cc gim_gkp_header.cc gim_gkp_password.cc gim_gkp_utils.cc
 	gim_html.cc gim_identity.cc gim_interface.cc gim_kvalue.cc gim_lexical.cc
 	gim_log.cc gim_md5.cc gim_memory.cc gim_private_key.cc gim_sha1.cc
-	gim_sha256.cc gim_sha512.cc gim_signal.cc gim_string.cc gim_time.cc
+	gim_sha256.cc gim_sha512.cc gim_signal.cc gim_string.cc gim_tokenizer.cc gim_time.cc
 	gim_version.cc gim_list.cc gim_picgim.cc gim_getopt.cc gim_ascii_buffer.cc
-	gim_mersennetwister.cc gim_ai_train.cc gim_serial.cc gim_rpi_gpio.cc gim_thread.cc)
+	gim_mersennetwister.cc gim_ai_train.cc gim_serial.cc gim_rpi_gpio.cc gim_thread.cc gim_queue.cc)
 if(WIN32)
 	list(APPEND GIM_SOURCES gim_platform_win32.cc)
 endif()
@@ -109,6 +109,7 @@ if(GIM_BUILD_TOOLS)
 	gim_tool(gimstat     gim_stat/gimstat.cc)
 	gim_tool(gkmake      gkmake/main.cc gkmake/gkm_header.cc)
 	gim_tool(gimaitrain gim_ai_train/main.cc)
+	gim_tool(gim_assistant gim_assistant/main.cc gim_assistant/win_args.cc gim_assistant/gru_model.cc)
 	gim_tool(gimshell
 		gim_shell/main.cc gim_shell/gim_sh_callback.cc gim_shell/gim_sh_commands.cc
 		gim_shell/gim_sh_environ_obj.cc gim_shell/gim_sh_mainloop.cc gim_shell/gim_sh_db.cc gim_shell/gim_sh_table.cc gim_shell/gim_sh_record.cc)

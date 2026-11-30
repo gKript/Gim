@@ -125,9 +125,9 @@
 			void				set_int( _gim_Llong v );
 			/*! Replaces the text with a number, written with %g. \param v the number */
 			void				set_float( double v );
-			/*! \return the text read as a decimal integer (0 when the text is not a number) */
+			/*! \return the whole text read as a decimal integer: an optional sign and digits. 0 when it is not, or when the value is out of range */
 			_gim_Llong			to_int( void );
-			/*! \return the text read as a number (0 when the text is not a number) */
+			/*! \return the whole text read as a decimal number: an optional sign, digits and one point ('.'). 0 when it is not, e.g. "0x10", "inf", "1e3", "12abc" */
 			double				to_float( void );
 
 			/*! \return the character at the position, counted from 0, or '\0' when out of range
@@ -343,7 +343,7 @@
 	- When the memory is not available, set(), cat() and insert() leave the text as it was; reserve() reports it.
 	- find() and pos_of() search the first occurrence, rpos_of() the last one: an empty search text is found at 0 (pos_of) or at the end (rpos_of).
 	- The text has no encoding: each character is a byte. Accents and other characters outside ASCII take more than one position.
-	- upper() and lower() change only the letters of the English alphabet.
+	- upper() and lower() change the letters of the English alphabet and the Latin-1 letters written in UTF-8 (\c à \c è \c é \c ì \c ò \c ù and the other ones of U+00C0..U+00FE). The sharp s and the signs × and ÷ are not changed. ÿ has no capital here.
 	- to_int() and to_float() stop at the first character that is not a digit, so "12abc" gives 12 and "abc" gives 0. They do
 	  not report an error: check the text before if it matters.
 	- A text lives in the heap: many small texts cost more than a few large ones. Reuse a text with clean() instead of creating a new one.

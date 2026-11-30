@@ -643,8 +643,9 @@
 	| Item | Longest |
 	|------|---------|
 	| file name | 511 characters |
-	| title, name of a section, value | 63 characters |
-	| name of a key | 31 characters |
+	| title, name of a section | 63 characters |
+	| name of a key | 63 characters |
+	| value | 255 characters (a longer value in a file is refused by Read(), never cut) |
 	| comment | 10239 characters |
 
 	\section	gimdoc_kv_flags	Flags
