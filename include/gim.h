@@ -512,6 +512,36 @@ typedef void (*gim_gkfp_worker_progress_fn)( int worker , long long bytes_done ,
 					<b>GKFP</b> - GKript File Packaged\n
 					A package is opened with open() from a file, or with open_buffer() from a buffer already in memory
 					(read only, for a package inside a program). The buffer must stay valid until close().\n
+
+		<b>Change an item: update()</b>\n
+		update() replaces the data of one item of a package file, or adds the item when it is missing. The package is
+		written again to a temporary file that then takes the place of the original, so a failure leaves the original
+		untouched. An encrypted package needs set_password() first.
+		\code
+		gim_gkdp_obj pkg;
+		pkg.update( "data.gkp" , "config.txt" , text , text_size );
+		\endcode
+
+		<b>A package inside the executable: attach(), open_attached(), detach()</b>\n
+		attach() appends a package to an executable, followed by a trailer of 24 bytes (\c "GKDPTAIL", the size of the
+		package, a version). The program then opens its own package with open_attached(), read only, giving the path of its
+		executable (GetModuleFileName() on Windows, \c /proc/self/exe on Linux). detach() gives the executable back its own
+		bytes and can save the package to a file.
+		\code
+		gim_gkdp_obj::attach( "prog.exe" , "data.gkp" );      // once, after the build
+
+		gim_gkdp_obj pkg;                                     // in prog.exe, at run time
+		pkg.open_attached( my_executable_path );
+		_gim_gkdp * item = pkg.take( "config.txt" );
+		pkg.leave( item );
+		pkg.close();
+		\endcode
+		\warning	<b>Attaching a package invalidates the digital signature of the executable</b> (Authenticode on Windows,
+					codesign on macOS). Sign the program after attaching, never before.
+		\note		An attached package cannot be changed in place. To change it: detach() it to a file, update() the file,
+					attach() it again. A running program cannot change its own executable on Windows (the file is locked):
+					it must be done by another program, for example by the installer or by gkmake after the build.
+
 		\author		Danilo Zannoni  -  asyntote@gkript.org
 		\version	2.0-0
 		\date		2003-2008	*/
@@ -593,7 +623,65 @@ typedef void (*gim_gkfp_worker_progress_fn)( int worker , long long bytes_done ,
 			*/
 			_gim_flag	tmp_extract( _gim_gkdp * to_extract , const char * path );
 
+			/*! \brief	Updates one item of a \a GKDP file: its data are replaced, or the item is added when the package
+						does not have it. The other items, the program name and version and the crypt mode are kept.
+				\details The package is rebuilt: it is read, written again to \a gkdp_file \c ".tmp", and the new file takes
+						the place of the old one (gim_file_manager_obj::move()). If something fails before the move, the
+						original file is not touched.
+				\warning	For an encrypted package (\a __GIM_FOG) call set_password() first, with the password of the package:
+						a wrong password cannot be detected, and the items would be written again with the wrong data.
+				\warning	The object must be closed (no package open). After the call it is closed again.
+				\note	update() works on a package file. A package attached to an executable must be detached first (detach()),
+						then updated, then attached again (attach()).
+				\param	gkdp_file	The \a GKDP file to update
+				\param	name		The name of the item (at most 255 characters)
+				\param	data		The new content of the item (copied: the caller keeps it)
+				\param	size		The size of \a data, in bytes
+				\return	\a __GIM_OK on success, \a __GIM_NOT_OK if not (the reason is logged)
+			*/
+			_gim_flag	update( const char * gkdp_file , const char * name , const void * data , int size );
+
+			/*! \brief	Attaches a \a GKDP file to the end of an executable, so the program carries its data with itself.
+				\details The bytes of the package are appended to \a exe_file, followed by a trailer of 24 bytes: the text
+						\c "GKDPTAIL", the size of the package (64 bits) and a version (32 bits) and 4 reserved bytes, all
+						little-endian. The program reads the package with open_attached().
+				\warning	<b>The digital signature of the executable is lost.</b> A signed program (Authenticode on Windows,
+						codesign on macOS) is no longer valid after the attach: sign it again after attaching, or do not attach
+						to a signed program.
+				\warning	An executable that has a package already is refused: detach() it first. Only \a GKDP packages are
+						accepted (not GKFP).
+				\note	An attached package is read only. To change its content: detach() it to a file, change the file
+						with update(), and attach() it again.
+				\param	exe_file	The executable
+				\param	gkdp_file	The \a GKDP file to attach
+				\return	\a __GIM_OK on success, \a __GIM_NOT_OK if not (the reason is logged)
+			*/
+			static _gim_flag	attach( const char * exe_file , const char * gkdp_file );
+
+			/*! \brief	Detaches the \a GKDP package from an executable: the executable goes back to its own bytes.
+				\details The executable is written again without the package to \a exe_file \c ".tmp", then the new file takes
+						its place. The signature lost by attach() does not come back: sign the program again if needed.
+				\warning	A running program cannot detach its own package on Windows: the executable is locked.
+						Do it from another program.
+				\param	exe_file	The executable
+				\param	gkdp_out	Where to save the package that is detached, or \a NULL to drop it
+				\return	\a __GIM_OK on success, \a __GIM_NOT_OK if not, or if the executable has no package
+			*/
+			static _gim_flag	detach( const char * exe_file , const char * gkdp_out );
+
+			/*! \brief	Opens (read only) the \a GKDP package attached to an executable, as open_buffer() does. A program
+						usually opens its own executable: its path comes from the system (GetModuleFileName() on Windows,
+						\c /proc/self/exe on Linux), \c argv[0] is not reliable.
+				\details The package is copied into memory, owned by this object and freed by close().
+				\param	exe_file	The executable
+				\return	\a __GIM_OK when the package is open, \a __GIM_NOT_OK if the file has no package or it is damaged
+			*/
+			_gim_flag	open_attached( const char * exe_file );
+
 		private:
+
+			/*! \brief	Copy of an attached package (open_attached()), freed by close(). NULL otherwise. */
+			_gim_buffer	attached;
 
 			/*! \brief	Reads the header of the GKDP file.
 				\param	map	The mapping of the file
@@ -720,6 +808,7 @@ typedef void (*gim_gkfp_worker_progress_fn)( int worker , long long bytes_done ,
 				crypt		= new gim_cryptography_obj;
 				__GIM_CLEAR( file_name , 256  , char );
 				hand = NULL;
+				attached = NULL;
 				__GIM_CLEAR( &header  , 1   , gim_file_header_struct );
 				__GIM_CLEAR( &verify  , 1   , gim_file_header_verify );
 				header.gim_major = GIM_MAJOR;
@@ -734,6 +823,8 @@ typedef void (*gim_gkfp_worker_progress_fn)( int worker , long long bytes_done ,
 			inline virtual ~gim_gkdp_obj() {
 				delete crypt;
 				release();
+				if ( attached != NULL )
+					gim_memory->Unlock_and_free( attached );
 			};
 	};
 

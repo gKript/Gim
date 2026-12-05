@@ -2,7 +2,74 @@
 
 Scritto per una nuova sessione che non ha memoria del lavoro precedente. Aggiornare alla fine di ogni sessione.
 
+## >>> 2026-12-05: Fase 1 della roadmap (WePIC_presentazione_v3.pptx) <<<
+
+- **Test di tempo e checksum eseguiti su Ancarlo** (compilati con `g++ -I build_e/stage`, linkati a `build_e/libgim.a`): `gim_time_test` 18 ok, 0 falliti; `gim_checksum_test` 14 ok, 0 falliti. Nel log ci sono messaggi CRITICAL: sono attesi, il test apre di proposito un file inesistente.
+- **Non ancora fatto (Fase 1):** commit di Gim (solo su richiesta esplicita); Builder GTK uguale all'HTML (`GimUI\proto_chip.html` contro la versione GTK).
+
+## >>> 2026-12-01 sera: voci nuove dalla sessione coordinatore (radice GitHub Asy) <<<
+
+- **Nessun codice di Gim è stato scritto in questa parte della sessione.** Sono state aggiunte voci a `SYNC\TODO_GIM.md` (in fondo): classe USB (`gim_usb_obj`, con prova dell'ICD dell'utente), passo `program` di gkmake con `ipecmd`, modalità watch (`gkmake -w`, con notifiche del sistema e ritardo anti-rimbalzo), integrazione con VS Code (`tasks.json`, poi estensione). Tutto da fare su Proxima, con compilatore e ICD collegato.
+- **Regola per la programmazione del chip:** ogni scrittura sul PIC richiede conferma esplicita, mai in automatico dalla build.
+- **Divisione dei compiti:** gkmake costruisce e lancia strumenti esterni. Le cose complesse (USB, dialogo con il programmatore) stanno in Gim o in GimUI.
+- **PGX (PicGIMX)** ha due moduli nuovi, scritti e non compilati: `pgx_reset_manager` e `pgx_wdt` (stato in `PGX\SYNC\STATO_RESET_MANAGER.md` e `STATO_WDT.md`). Un'eventuale EEPROM esterna per il contatore dei reset e per le impostazioni passerebbe da un driver separato, non ancora scritto.
+- **Il Builder grafico** (prototipo `GimUI\proto_chip.html`) dovrà scrivere `pgx_config.h` nel formato descritto in `PGX\PicGIMX_Sources\PicGIMX\include\pgx_config.h`.
+
+## >>> SEGNALIBRO 2026-12-01: cifratura, gim_time, gim_checksum, tutto da provare <<<
+
+- **Lista completa da provare:** `SYNC\DA_TESTARE.md`. Niente di quello che segue è compilato né eseguito (PC senza compilatore; la chiavetta `E:` blocca doxygen e gkmake: su Proxima o Ancarlo).
+- **Non committato** (sessione del 2026-12-01): `gim_time` (`get_usec_buf`, `process_buf`, `date_buf`, `process_sec`/`process_msec` corretti, `date()` con `localtime_r`/`localtime_s`); `gim_checksum` (`md5_buf` ... `sha512_file_buf`, `chsum`/`chsum8` tolte: nessun chiamante); `gim_gkfp_file_data.cc` (5 chiamate `md5_buf`, con buffer per chiamata); pagine di documentazione di `gim_getopt`, `gim_time`, `gim_checksum`, `gim_gkp_cryptography` (commenti); banner GPL v3 su circa 130 file e blocco `\file` sui `.cc` di `src`; template di `gkmake/gkm_header.cc`.
+- **DA CONTROLLARE PER PRIMO:** `test\gim_time_test.cc` e `test\gim_checksum_test.cc`. Il segnalibro del 2026-11-29 cita test con questi nomi (time 18 controlli, checksum 14, verdi). Nel 2026-12-01 li ho scritti con lo strumento di scrittura, che non ha segnalato sovrascrittura, ma non posso verificare su questo PC (git non c'è). Su Ancarlo: `git status` e `git show HEAD:test/gim_time_test.cc`. Se la versione committata è diversa, ripristinare quella e mettere le nuove con altro nome.
+- **Regole da sistemare:** `gim_time.cc` e `gim_checksum.cc` usano `memcpy` e `strftime` senza un commento che ne motivi l'uso (regola 3 di `Gim\CLAUDE.md`). I build di doxygen li ho lanciati direttamente con `make_doc_modern.bat`, non con `gkmake -d`.
+- **Cifratura:** `SYNC\CRITTOGRAFIA_PIANO.md` contiene le decisioni del 2026-11-27 (ChaCha20-Poly1305, PBKDF2, modo A/B, firma Ed25519 senza chiave allegata). `SYNC\FORMATO_FILE.md` è ancora la versione precedente: da allineare prima del passo 0.
+
+## >>> SEGNALIBRO 2026-11-30 (sera tardi): dataset, licenze, corpus DC <<<
+
+- **PIANO DB COMPRESSI (da fare, nessun codice ancora):** `SYNC\PIANO_DB_COMPRESSIONE.md`. Decisioni: compressore bzip2 portato in Gim (licenza compatibile GPL v3; il codice LZH in `pool\` NON si usa: uso solo non commerciale); DB in chiaro nella cartella d'ambiente `~\.gim\<applicazione>\<DB>\` (radice configurabile con la chiave `home` di `gim.conf`); compressione alla chiusura con file `.tmp` e rinomina; crash e conflitto tra PC: il piano prevede rifiuto senza sovrascrivere. Primo passo: portare bzip2 con test di roundtrip.
+
+- **Corpus pulito (invariato):** `Pool\corpus_v3\corpus_v3.jsonl`, 37.652 dialoghi. Il modello di riferimento resta v3a/t1.
+- **Corpus sperimentale separato:** `scripts\corpus_dc.py` → `Pool\corpus_dc\corpus_dc.jsonl`, 77.652 dialoghi = 37.652 del v3 + 40.000 da due-chiacchiere (1.000 per argomento, 40 argomenti). Ordine: due-chiacchiere in testa, poi il v3 senza gli ultimi 500, poi gli ultimi 500: la validazione è identica al v3. Rapporto: `Pool\corpus_dc\rapporto.txt`. Vocabolario NON rifatto: si usa `Pool\corpus_v3\spm_it_8000.model`, così l'unica differenza è il dato. Da fare: aggiungere a `train_v3.py` l'opzione per scegliere il corpus (oggi il percorso è fisso al v3).
+- **Dataset `DeepMount00/due-chiacchiere`** scaricato in `Pool\due-chiacchiere\` (79 file jsonl, 4,48 GB, 395.000 record, 40 argomenti). **Licenza NON dichiarata** (né nei metadati né nel README; accesso gated). Uso ammesso solo per test interni, nulla in uscita. Da chiedere all'autore: licenza esplicita. In attesa.
+- **Dubbio da verificare:** alcune etichette di argomento non corrispondono al contenuto (es. un dialogo "Diritto" parla di restauro di affreschi).
+- **Vocabolario:** resta 8.000. Passare a 16.000 da valutare con più dati, misurando in bit per carattere (la perdita per token non è confrontabile tra vocabolari diversi).
+- **Licenze verificate via API pubblica Hugging Face** (`huggingface.co/api/datasets/<id>`, 2026-11-30):
+  - `cohere` aya_collection_language_split: apache-2.0 (raccolta di fonti: va letta la scheda per il pezzo italiano).
+  - `HuggingFaceH4/ultrachat_200k`: mit (in inglese; gli output possono avere termini del fornitore del modello).
+  - `cosimoiaia/Loquace-102k`: cc-by-nc-2.0 (non commerciale: escluso se si vuole distribuire).
+  - `ReDiX/QA-ita-200k`: tag generico `cc`, da leggere sulla scheda. Domande su contesto, non conversazioni.
+  - `crux82/squad_it`: `unknown`. Domande su contesto, non conversazioni.
+  - `DeepMount00/CulturaViva-ITA`: nessuna licenza nei metadati; gated automatico.
+  - `giux78/100k-sft-ready-ultrafeedback-ita`: nessuna licenza nei metadati.
+- **Download HF:** `hf` (huggingface_hub 2.5.0) in `C:\Users\Danilo\venv_gru\Scripts\hf.exe`; login fatto sul PC (token non in nessun file del progetto). Per i dataset gated: accettare le condizioni dalla pagina web prima del download.
+
+## >>> SESSIONE PROXIMA 2026-11-30: modello v3 (BPE, PyTorch GPU) in gim_assistant <<<
+
+- **Hardware e ambiente:** Proxima, RTX 5070 (12 GB). Ambiente Python 3.11 fuori dalla chiavetta: `C:\Users\Danilo\venv_gru` (torch 2.11+cu128, numpy, sentencepiece). Per torch serve `VCRUNTIME` dal Python 3.11 nel PATH della sessione (`C:\Users\Danilo\AppData\Local\Python\pythoncore-3.11-64`) e i pacchetti `nvidia-*` (installati).
+- **Corpus v3** (`scripts/corpus_v3.py`, `Pool\corpus_v3\`): 37.652 dialoghi italiani puliti e bilanciati (conversazione e generale 25,6%, lingua e stem 12,8% ciascuno, poi vita, società, creatività). Ultimo ottimo rapporto in `Pool\corpus_v3\rapporto.txt`. Pippa (inglese) esclusa.
+- **Vocabolario a sotto-parole** (`scripts/vocab_v3.py`, SentencePiece BPE 8000, byte fallback): `Pool\corpus_v3\spm_it_8000.model`. Le ultime 500 conversazioni sono il set di controllo (fuori dal vocabolario).
+- **Addestramento** (`scripts/train_v3.py`, GRU con le equazioni di `FORMATO_PESI_GRU.md`, D=192, H=512, 6,7 M parametri): run `v3a`, 12 epoche, batch 256, circa 2 min per epoca. Perdita sul controllo 4,84 (ep. 1) → 3,54 (ep. 11, minimo). Checkpoint `Pool\gru_v3\v3a\epoch_1..12.pt` (80 MB l'uno). Log in `Pool\gru_v3\v3a\log.txt`. Perdite NON confrontabili con il vecchio modello (vocabolario diverso).
+- **Esportazione** (`scripts/export_v3.py`): `Pool\gru_v3\v3a\epoch_12.gkgr` (27 MB, rilettura verificata) e `vocab_8000.txt` (id TAB score TAB pezzo).
+- **C++** (`gim_assistant/bpe.h`): codificatore BPE che dà gli stessi id di SentencePiece. `test/gim_assistant_bpe_test.cc` con 133 casi (vettori in `test/gim_assistant_bpe_vectors.txt`): ALL OK. `gim_assistant/reply_model.h` ora usa i pezzi (il vecchio vocabolario a parole è sparito); `main.cc`: header standard prima di quelli di Gim (macro `min`).
+- **Test end-to-end** `test/gim_assistant_reply_test.cc` (g++, senza gkmake): carica il .gkgr e il vocabolario, legge un messaggio, genera una risposta: ALL OK, riproducibile con lo stesso seme. La risposta è in italiano ma continua il testo, non risponde alle domande (è un modello linguistico, non un assistente).
+- **TRANSFORMER affiancato al GRU (2026-11-30, su richiesta: "affiancalo, teniamo il GRU")**:
+  - Python: `scripts/train_tr.py` (decoder causale, D=256, 6 livelli, 4 teste, FF=1024, maxlen 256, 8,9 M parametri; stessi dati e stessa maschera "solo risposte" di `train_v3.py`). Run `t1`: 12 epoche da zero in ~1 min l'una. Perdita sulle risposte del controllo: 6,33 (ep. 1) → **3,88** (ep. 12), ancora in discesa ma piatta. Il GRU, sullo stesso controllo e misura, era 3,57: **il Transformer piccolo non batte ancora il GRU** a questa taglia.
+  - Esportazione: `scripts/export_tr.py <run dir> <epoca>` → `epoch_N.gktr` (formato in testa allo script, letto e verificato) e `epoch_N_ref.txt` (riferimento per il test). Il vocabolario NON viene scritto da questo script: usare `Pool\gru_v3\v3a\vocab_8000.txt` (stesso modello SentencePiece).
+  - C++: `gim_assistant/lm.h` (interfaccia comune `lm_base`), `gim_assistant/lm.cc` (`lm_create_for`: GKGR → GRU, GKTR → Transformer, dal file), `gim_assistant/transformer_model.h/.cc` (cache delle chiavi e dei valori, un token per passo; finestra scorrevole oltre 256 token: si tengono i 128 più recenti e si ricostruisce la cache; NON verificata da test). `gru_model` ora deriva da `lm_base`; `reply_model` usa `lm_base *`. `CMakeLists.txt`: `gim_assistant` con i due file nuovi.
+  - Test: `test/gim_assistant_tr_test.cc` (g++, standalone): il C++ dà i punteggi di Python con differenza massima 3·10⁻⁵ (ALL OK).
+  - Build con gkmake (ora funzionante): ok, `gim_assistant` nuovo. Il GRU riproduce la risposta di prima.
+  - Uso: `gim_assistant --model ...\epoch_12.gktr --vocab ...\v3a\vocab_8000.txt "domanda"` (la configurazione salvata resta sul GRU finché non si cambia con `--save-config`).
+- **Campionamento (2026-11-30):** 3 temperature × 2 top-k × 5 domande su v3a: differenze trascurabili nelle ripetizioni (0–7%). Non risolve il problema.
+- **Fine-tuning sulle sole risposte, run `v4a`** (`train_v3.py --answers-only --init ...epoch_12.pt --lr 1e-3`, 6 epoche): perdita sulle risposte del controllo 3,568 (partenza) → 3,532 (epoca 1, il minimo) → 3,549 (epoca 6). Sull'addestramento scende a 2,88: comincia il sovra-adattamento. Il guadagno è ~1%. Risposte ancora non pertinenti. Il formato da solo non basta: il limite è la capacità del modello (6,7 M parametri, GRU) e i dati.
+- **Prossimo passo da decidere:** più capacità (modello più largo, più dati dal dataset v2) oppure un Transformer piccolo (il lettore C++ va riscritto).
+- **Build MANUALE di gim_assistant (2026-11-30, autorizzata dall'utente per questa volta, NON gkmake):** libreria compilata da tutti i 53 sorgenti di `CMakeLists.txt` con i flag di `build.ninja` (`-O3 -DNDEBUG -std=gnu++14 -w`), archivio e `gim_assistant.exe` in `%TEMP%\...\scratchpad\manual_build\` e `assist_build\` (cartella di prova, fuori dal progetto). Nessun file di `build-proxima` o di `.gim\bin` toccato. Provato: le risposte coincidono con il test standalone.
+- **DA FARE (richiede gkmake funzionante su Proxima):** 1) installare il gkmake corretto (`build-proxima\gkmake_new.exe`, vedi sezione 3d più sotto); 2) `gkmake` per compilare `gim_assistant` con il nuovo `reply_model.h`; 3) provare `gim_assistant --model ...epoch_12.gkgr --vocab ...vocab_8000.txt "ciao"`. Con il `--max-words` (ora conta i pezzi) da rivedere.
+- Non committato.
+
 ## >>> RIPRENDERE DA QUI (segnalibro 2026-11-30, sera, Ancarlo) <<<
+
+- **COMMIT `bd12adf`** (2026-11-30, branch windows-port, su richiesta): contiene tutto il lavoro di oggi (assistente, GRU, DB differito, gim_string, gim_directory, gim_file, gim_error, test). Pushato su origin/windows-port (634eef6..bd12adf, 2026-11-30, su richiesta).
+- **Restano non committati di proposito**: `build_e/` (build), file di prova (`(null)asynt.gkk`, `doc.gkp`, `full2.txt`, `test/pdf/`, `test/testpdf*.gkp`, `test/random_2gb_mt.bin` da 2 GB), `.gkmake_conf` e `include/gim_gkmake.h` (contatori di gkmake), `.claude/CLAUDE.md`, `SYNC/COMM_CONTRACT.md`, `SYNC/SYNC_LOG.md`, `SYNC/check_sync.ps1` (non modificati da questa sessione: da decidere da chi li usa).
+- Le sezioni più sotto che dicono "NON committato" sono superate: vale il commit `bd12adf`.
 
 - **In corso in background**: addestramento GRU, `scripts\train_gru.py --n 1000 --epochs 3`. Log: `Pool\gru_1000\log.txt`, errori: `Pool\gru_1000\err.txt`. Pesi: `Pool\gru_1000\epoch_1.npz` (ed epoch_2, epoch_3 a fine corsa). Riavviato il 2026-11-30 sera con PowerShell `Start-Process` (pid 16024): la prima corsa, lanciata dalla shell, era morta a 500/950 conversazioni, senza salvare nulla. Se il processo non c'è più, controllare `err.txt` e il log: l'ultima riga indica dove si è fermato.
 - **Formato dei pesi FATTO** (2026-11-30, 13:06): `scripts\export_gru.py` scrive `Pool\gru_1000\epoch_3.gkgr` (5,7 MB, magic GKGR, V=7000 D=64 H=128, SHA-256 in coda) e lo rilegge: identico all'npz. Specifica: `SYNC\FORMATO_PESI_GRU.md`. Il lettore C++ non c'è ancora.
@@ -31,6 +98,57 @@ Stato al 2026-11-29.
 - Nuovi `.cc`/`.h`: aggiungerli anche alle liste di `Makefile.am`.
 - Ogni correzione con un test; il log non deve mostrare errori di memoria.
 - Skill `/gestione-advisor`: l'advisor solo per pianificazione, stalli (2 tentativi con esito verificato) e validazione; max 1 per fase.
+
+## 3v. Database da script GDBS in memoria (2026-12-04)
+
+- Nuovo `gim_db_obj::init_from_gdbs_buffer(buffer, size)`: come `init_from_gdbs()` ma lo script viene letto da un buffer (per esempio un file dentro un GKDP, con `take()`). Il buffer non deve finire con zero e il chiamante lo tiene vivo per tutta la chiamata. Implementazione: `gdbs_mem` nel lettore (`gdbs_getline`, `gdbs_open`, `gdbs_close`), stessa esecuzione del ramo file.
+- Test: `test/gim_db_gdbs_buffer_test.cc` (8 controlli, ALL OK): stesso script da GKDP e da file → stesso export; buffer con record errato → ERROR; ultima riga senza a capo → eseguita; buffer NULL → ERROR.
+- Regressione: `gim_db_script_types_test`, `gim_db_deferred_test`, `run_db_records.ps1`: ALL OK.
+- NON compila: `test/gim_db_printable_test.cc` (cerca `alloc_live`, che non esiste in libgim). Già così prima di questa modifica.
+- NON committato.
+
+## 3u. GKDP: aggiornare un file, attaccare e staccare il pacchetto dall'eseguibile (2026-12-04)
+
+- Nuovi metodi di `gim_gkdp_obj` (`include/gim.h`, `src/gim.cc`), documentati nella pagina della classe e nei singoli metodi:
+  - `update(file, nome, dati, size)`: sostituisce un elemento, o lo aggiunge se manca. Ricostruisce il pacchetto in `file.tmp` e poi lo sposta sull'originale (in caso di errore l'originale resta). Pacchetto cifrato: `set_password()` prima.
+  - `attach(exe, gkdp)` (statico): accoda il pacchetto all'eseguibile + coda di 24 byte (`GKDPTAIL`, dimensione 64 bit, versione). Rifiuta un exe che ha già un pacchetto e un file che non è GKDP. WARNING nel log e nella documentazione: la firma digitale dell'eseguibile si perde.
+  - `detach(exe, gkdp_out)` (statico): ridà all'exe i suoi byte (via `exe.tmp` + move), e se `gkdp_out` non è NULL salva il pacchetto.
+  - `open_attached(exe)`: apre in sola lettura il pacchetto attaccato (copia in memoria liberata da `close()`).
+  - Per modificare un pacchetto attaccato: detach → update → attach (scelta dell'utente: niente "update_attached"). Un programma non può modificare il proprio exe mentre gira (Windows lo blocca).
+- `gim_file_manager_obj::move(from, to)`: nuovo, rinomina un file (sostituisce la destinazione). Usa `rename()` della libreria C, motivato nel codice.
+- Difetti trovati e CORRETTI:
+  - `add(nome, dati, size)` non aggiornava `header.members`: un pacchetto fatto con `set_manual()`/`add()` veniva scritto con 0 elementi e non si rileggeva nulla.
+  - `flush()` (manager e `gim_file_obj`) rifiutava i file aperti in `__GIM_APPEND`.
+  - `open_fd` in `__GIM_APPEND` apriva senza `O_WRONLY` (quindi in sola lettura): ogni scrittura falliva.
+  - `take()` senza pacchetto aperto andava in crash (`startlist` NULL).
+- Test: `test/gim_gkdp_attach_test.cc` (25 controlli: update in chiaro e cifrato, aggiunta di un elemento, attach/open_attached/detach con exe identico byte per byte, rifiuti, detach→update→attach). Provato anche su un eseguibile VERO: dopo l'attacco parte e legge il proprio pacchetto. Regressione: `gim_gkdp_buffer_test`, `gim_file_load_test`, test del DB, `run_db_records.ps1`, `gim_assistant_e2e.ps1`: tutti ALL OK.
+- Nota: `set_manual()` e `add()` sono PRIVATI in `gim_gkdp_obj`. La specifica di PGX (`SPEC_PGIM_CONFIG.md`) li usa come pubblici: oggi non compila. `update()` copre l'uso "aggiungere un file a un pacchetto".
+- NON committato.
+
+## 3t. Script GDBS senza UNPIN TABLE: errore chiaro e caricamento più veloce (2026-12-03)
+
+- Segnalazione (sessione PGX): caricando `PGX Builder\Gtk\pgx_chip.gdbs` si avevano 37 avvisi "Key already exists" e `select` in timeout. CAUSA: lo script non ha nessun `UNPIN TABLE` (il vecchio `pgx_builder.gdbs` ne ha uno per tabella). `PIN TABLE` su una tabella già agganciata dava solo un WARNING: i campi delle tabelle 2-4 finivano nella struttura della prima (27 campi) e tutti gli `INSERT` venivano scartati: 0 record caricati. Con `UNPIN` dopo ogni tabella: 4 tabelle, 1719 record (11+201+393+1114), 0 avvisi.
+- `src/gim_db.cc`: `PIN TABLE` con una tabella già agganciata ora è CRITICAL e FERMA lo script (`return __GIM_ERROR`) con il messaggio "line N: PIN TABLE [x] but the table [y] is still pinned: UNPIN TABLE is missing"; un `INSERT` con una tabella agganciata è un errore (`result = __GIM_ERROR`), non più un avviso.
+- `init_from_gdbs` esegue lo script in modalità differita e l'`INSERT` usa `save_table`: una scrittura alla fine, non per record. 1719 record: da 9,0 s a 3,8 s. Resta lento (3,8 s): il costo restante è la ricerca lineare di `gim_prsr_obj::AddKey`/`AddSection` (vedi misura della fase 0).
+- Test: `test/gim_db_script_types_test.cc`, sezioni 3 (due tabelle con UNPIN: campi e record per tabella) e 4 (senza UNPIN: lo script fallisce e la prima tabella conserva il suo campo). 11 controlli, ALL OK; `run_db_records.ps1`, `gim_db_printable_test`, `gim_db_deferred_test` ALL OK.
+- FATTO in PGX (sessione PGX, 2026-12-03): `estrai_dfp.py` scrive `UNPIN TABLE;` dopo ogni tabella (un primo tentativo scriveva `UNPIN <tabella>;`, che è un errore di sintassi: la forma è solo `UNPIN TABLE;`). `pgx_chip` ricaricato pulito in `~\.gim\GimShell`: 11 + 201 + 393 + 1114 record, nessun avviso. Non committato in PGX.
+- Nota: il `libgim.a` in `build-mingw` è vecchio (11-26) e non è usato; il `gimshell` nel PATH è la copia della build in `build_e`.
+- Non indagato: il timeout del `select` della sessione PGX (il database era sbagliato). Il `select` è comunque una scansione lineare che rilegge ogni chiave come testo (già nel TODO): da misurare su 1114 record con il database giusto.
+- NON committato.
+
+## 3s. INSERT di script: FLOAT e BOOL (2026-12-03)
+
+- `src/gim_db.cc`: l'`INSERT` dello script ora controlla e scrive i valori con `db_script_value` → `db_normalise`, la stessa regola di `insert_record`. FLOAT non si perde più (il caso era vuoto). BOOL scrive YES/NO (prima TRUE/FALSE, e non inizializzato per un testo diverso); `true`/`false` sono accettati. Un valore non valido rifiuta il record e fa fallire lo script (le righe seguenti proseguono). Incluso `gim_string.h` in `gim_db.cc`.
+- Test: `test/gim_db_script_types_test.cc` (6 controlli: script e API esportano lo stesso testo; valori errati rifiutati, valido salvato). `run_db_records.ps1` ALL OK, `gim_db_printable_test` ALL OK, `gim_db_deferred_test` ALL OK.
+- I test del DB ora puliscono all'inizio SOLO le cartelle dei propri database (non la cartella dell'applicazione: cancellarla impedisce di scrivere i database su disco). Difetto trovato e NON corretto: un database già presente fa fallire le `ADD FIELD` e un `INSERT` successivo va in crash (vedi TODO_GIM, "Un database lasciato in un disco").
+- NON committato.
+
+## 3r. gkmake -g TARGET (2026-12-03)
+
+- `gkmake -g <target>` lancia `make <target> BUILD_DIR=...` per questa sola build (non salvato). Senza `-g`: il target di default, come prima. Opzione in `gkmake/main.cc` (`make_target`, `scanopt` con `g:`) e in `gkmake/gkm_header.cc` (help).
+- Provato su un progetto di prova con `all` e `check-x`: il default esegue `all`, `-g check-x` esegue solo `check-x`, il run successivo torna a `all`.
+- DA FARE in PGX (altro progetto): il target `check-wdt` non esiste nel Makefile di PGX (ci sono solo `all` e `clean`).
+- NON committato.
 
 ## 3q. Backup su chiavetta (2026-11-30, sera)
 

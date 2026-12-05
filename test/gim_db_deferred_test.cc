@@ -75,6 +75,19 @@ int main( void ) {
 	gim_obj gim;
 	gim_error->set_min_type( GIM_ERROR_CRITICAL );
 
+	/* start clean: the databases of an earlier run would be reused by CREATE DB. Only the folders of the test databases
+	   are removed: the folder of the application must stay, it is where the databases are created. */
+	const char * home = gim_environ->GetKeySTR( "DBDEFERRED" , "home" );
+	if ( home != NULL && strlen( home ) > 0 ) {
+		const char * names[ 5 ] = { "dfrA" , "dfrB" , "dfrC" , "dfrD" , "dfrE" };
+		for ( int i = 0 ; i < 5 ; i++ ) {
+			char dir[ 1200 ];
+			snprintf( dir , sizeof( dir ) , "%s%s" , home , names[ i ] );
+			gim_directory_obj old;
+			old.remove_tree( dir );
+		}
+	}
+
 	/* 1. reference: the immediate mode, every insert on disk */
 	gim_db_obj * ref = make_db( "dfrA" );
 	check( fill( ref ) , "1. immediate: 300 inserts accepted" );

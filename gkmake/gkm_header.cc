@@ -52,6 +52,7 @@ void print_help( void ) {
 	puts( "   -K (folder)       Build folder of this project, saved in ~/.gim/gKmake/build.conf (default: build-<host>)." );
 	puts( "   -m (command)      The make command for a project with a Makefile, saved for this machine in ~/.gim/gKmake/build.conf (default: make)." );
 	puts( "   -V (NAME=VALUE)   Environment variable for the builds of this project, saved in ~/.gim/gKmake/build.conf (for example -V XC8=path)." );
+	puts( "   -g (target)       Makefile target to run in this build only, e.g. -g check-wdt: make check-wdt BUILD_DIR=... (not saved)." );
 	puts( "" );
 	puts( "  Build configurations:" );
 	puts( "   -t ([1-n])-   -   Make the project in multi thread with the specify cores number." );

@@ -389,15 +389,26 @@ void	gim_gkdp_obj::close( void ) {
 	else
 		gim_error->set( "gim_gkp_obj::gkdp_close" , "Closing GKDP buffer" );
 	__GIM_CLEAR( &(header) , 1 , gim_file_header_struct );
-	destroy();
+	if ( startlist != NULL )
+		destroy();
+	if ( attached != NULL ) {		/* the copy made by open_attached() (allocations can be locked: memory::default_lock) */
+		gim_memory->Unlock_and_free( attached );
+		attached = NULL;
+	}
 	gim_error->set( "gim_gkp_obj::close" , "Closed" );
 }
 
 
 _gim_gkdp *	gim_gkdp_obj::take( const char * name ) {
 	char message[256];
-	if ( name == NULL ) 
+	if ( name == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_gkp_obj::gkdp_take" , "You cannot take a NULL name" , __GIM_ERROR );
+		return NULL;
+	}
+	if ( startlist == NULL ) {		/* no package open: it used to crash on startlist->link */
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_gkp_obj::gkdp_take" , "No package is open" , __GIM_ERROR );
+		return NULL;
+	}
 	for( currentlist = startlist->link ; currentlist != NULL ; currentlist = currentlist->link ) {
 		if ( Lexical.str_equal( name , currentlist->name ) == __GIM_YES ) {
 			_gim_gkdp * gkdp = (_gim_gkdp *)gim_memory->Alloc( sizeof( _gim_gkdp ) , __GIM_MEM_GKDP_TAKE , __GIM_HIDE );
@@ -471,6 +482,279 @@ _gim_flag		gim_gkdp_obj::tmp_extract( _gim_gkdp * to_extract , const char * path
 	gim_file_manager->close( hand );
 	sprintf( message , "Item GKP::%s succesfully extracted" , to_extract->name );
 	gim_error->set( "gim_gkdp_obj::tmp_extract::gkdp_take" , message );
+	return __GIM_OK;
+}
+
+
+/* ---- attach, detach, update: helpers ---------------------------------------------------------------------------- */
+
+/* the trailer written after a package attached to an executable (see attach() in gim.h): 24 bytes, little-endian */
+#define GKDP_TAIL_MAGIC		"GKDPTAIL"
+#define GKDP_TAIL_SIZE		24
+#define GKDP_TAIL_VERSION	1
+
+/* Reads a whole file into a buffer of gim_memory (the caller frees it with Unlock_and_free). NULL when it cannot. */
+static _gim_buffer gkdp_read_file( const char * name , _gim_Uint32 * size ) {
+	*size = 0;
+	if ( ( name == NULL ) || ( gim_file_manager->exist( name ) != __GIM_EXIST ) ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj" , "file not found [%s]" , name ? name : "(null)" );
+		return NULL;
+	}
+	gim_file_obj file( name );
+	_gim_buffer data = file.load();
+	_gim_Uint32 n = file.size();
+	_gim_buffer copy = ( data != NULL ) ? (_gim_buffer) gim_memory->Alloc( n + 1 , __GIM_MEM_OTHER , __GIM_HIDE ) : NULL;
+	if ( copy != NULL ) {
+		memcpy( copy , data , n );
+		*size = n;
+	}
+	else
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj" , "cannot read [%s]" , name );
+	file.close();		/* close() frees the loaded buffer: the copy stays */
+	return copy;
+}
+
+/* Writes a file from up to two parts (the second may be NULL). */
+static _gim_flag gkdp_write_file( const char * name , _gim_buffer a , _gim_Uint32 na , _gim_buffer b , _gim_Uint32 nb ) {
+	_gim_handler * out = gim_file_manager->open( name , __GIM_FILE_POINTER , __GIM_WRITE );
+	if ( out == NULL ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj" , "cannot write [%s]" , name );
+		return __GIM_NOT_OK;
+	}
+	_gim_flag ok = __GIM_OK;
+	if ( ( na > 0 ) && ( gim_file_manager->flush( out , a , (int) na ) != __GIM_OK ) )
+		ok = __GIM_NOT_OK;
+	if ( ( b != NULL ) && ( nb > 0 ) && ( gim_file_manager->flush( out , b , (int) nb ) != __GIM_OK ) )
+		ok = __GIM_NOT_OK;
+	gim_file_manager->close( out );
+	if ( ok != __GIM_OK )
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj" , "write error on [%s]" , name );
+	return ok;
+}
+
+/* Finds the package attached to the bytes of an executable: its offset and size. false when there is none. */
+static bool gkdp_find_attached( _gim_buffer data , _gim_Uint32 n , _gim_Uint32 * offset , _gim_Uint32 * size ) {
+	if ( n < GKDP_TAIL_SIZE )
+		return false;
+	const unsigned char * t = (const unsigned char *) data + n - GKDP_TAIL_SIZE;
+	if ( memcmp( t , GKDP_TAIL_MAGIC , 8 ) != 0 )
+		return false;
+	unsigned long long s = 0;
+	for ( int i = 7 ; i >= 0 ; i-- )
+		s = ( s << 8 ) | t[ 8 + i ];
+	if ( ( s == 0 ) || ( s > (unsigned long long) ( n - GKDP_TAIL_SIZE ) ) )
+		return false;
+	*size = (_gim_Uint32) s;
+	*offset = n - GKDP_TAIL_SIZE - *size;
+	return memcmp( data + *offset , __GKP_TITLE_DATA , 4 ) == 0;		/* the package starts with its title "GKDP" */
+}
+
+
+/* ---- update ------------------------------------------------------------------------------------------------------ */
+
+_gim_flag	gim_gkdp_obj::update( const char * gkdp_file , const char * name , const void * data , int size ) {
+	if ( ( gkdp_file == NULL ) || ( name == NULL ) || ( name[ 0 ] == '\0' ) || ( strlen( name ) > 255 ) || ( size < 0 ) || ( ( data == NULL ) && ( size > 0 ) ) ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::update" , "bad arguments (file, name of 1..255 characters, data and size)" , __GIM_NOT_OK );
+		return __GIM_NOT_OK;
+	}
+	if ( startlist != NULL ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::update" , "a package is open in this object: close() it first" , __GIM_NOT_OK );
+		return __GIM_NOT_OK;
+	}
+	_gim_Uint32 file_size = 0;
+	_gim_buffer file = gkdp_read_file( gkdp_file , &file_size );
+	if ( file == NULL )
+		return __GIM_NOT_OK;
+	open_buffer( file );
+	if ( startlist == NULL ) {		/* open_buffer() refused the header: the reason is logged */
+		gim_memory->Unlock_and_free( file );
+		return __GIM_NOT_OK;
+	}
+
+	/* what the package has: program, version, crypt mode, and a copy of every item (decrypted by take()) */
+	char		prg[ 32 ];
+	_gim_Uint8	major = header.major , minor = header.minor;
+	_gim_Uint16	built = header.built;
+	_gim_flag	crypt_mode = header.crypt;
+	snprintf( prg , sizeof( prg ) , "%s" , header.program );
+	_gim_Uint32	count = header.members;
+	_gim_buffer	* copies = (_gim_buffer *) gim_memory->Alloc( sizeof( _gim_buffer ) * ( count + 1 ) , __GIM_MEM_OTHER , __GIM_HIDE );
+	int			* sizes = (int *) gim_memory->Alloc( sizeof( int ) * ( count + 1 ) , __GIM_MEM_OTHER , __GIM_HIDE );
+	char		( * names )[ 256 ] = ( char (*)[ 256 ] ) gim_memory->Alloc( 256 * ( count + 1 ) , __GIM_MEM_OTHER , __GIM_HIDE );
+	_gim_Uint32	n = 0;
+	bool		found = false , ok = ( copies != NULL ) && ( sizes != NULL ) && ( names != NULL );
+	for ( _gim_gkp_flist * item = startlist->link ; ok && ( item != NULL ) && ( n < count + 1 ) ; item = item->link ) {
+		snprintf( names[ n ] , 256 , "%s" , item->name );
+		const void *	src = NULL;
+		int				len = 0;
+		_gim_gkdp *		taken = NULL;
+		if ( strcmp( item->name , name ) == 0 ) {	/* the item to replace: its new data */
+			src = data;
+			len = size;
+			found = true;
+		}
+		else {
+			taken = take( item->name );
+			if ( taken == NULL ) {
+				ok = false;
+				break;
+			}
+			src = taken->data;
+			len = (int) taken->size;
+		}
+		copies[ n ] = (_gim_buffer) gim_memory->Alloc( len + 1 , __GIM_MEM_OTHER , __GIM_HIDE );
+		if ( copies[ n ] == NULL )
+			ok = false;
+		else if ( len > 0 )
+			memcpy( copies[ n ] , src , len );
+		sizes[ n ] = len;
+		if ( taken != NULL )
+			leave( taken );
+		if ( ok )
+			n++;
+	}
+	close();
+	gim_memory->Unlock_and_free( file );
+	if ( ok && ! found ) {			/* a new item: added at the end */
+		snprintf( names[ n ] , 256 , "%s" , name );
+		copies[ n ] = (_gim_buffer) gim_memory->Alloc( size + 1 , __GIM_MEM_OTHER , __GIM_HIDE );
+		if ( copies[ n ] == NULL )
+			ok = false;
+		else {
+			if ( size > 0 )
+				memcpy( copies[ n ] , data , size );
+			sizes[ n ] = size;
+			n++;
+		}
+	}
+
+	/* the package written again to a temporary file, which then takes the place of the original */
+	char tmp[ 1100 ];
+	snprintf( tmp , sizeof( tmp ) , "%s.tmp" , gkdp_file );
+	if ( ok ) {
+		New( tmp , crypt_mode );
+		set_prg( prg , major , minor , (_gim_Uint8) built );
+		set_manual();
+		for ( _gim_Uint32 i = 0 ; i < n ; i++ )
+			add( names[ i ] , copies[ i ] , sizes[ i ] );
+		write();
+		close();
+		ok = ( gim_file_manager->exist( tmp ) == __GIM_EXIST ) && ( gim_file_manager->move( tmp , gkdp_file ) == __GIM_OK );
+	}
+	for ( _gim_Uint32 i = 0 ; i < n ; i++ )
+		gim_memory->Unlock_and_free( copies[ i ] );
+	if ( copies ) gim_memory->Unlock_and_free( copies );
+	if ( sizes ) gim_memory->Unlock_and_free( sizes );
+	if ( names ) gim_memory->Unlock_and_free( names );
+	if ( ! ok ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::update" , "[%s] not updated: the original file is kept" , gkdp_file );
+		return __GIM_NOT_OK;
+	}
+	gim_error->Set( GIM_ERROR_MESSAGE , "gim_gkdp_obj::update" , "[%s] item [%s] %s" , gkdp_file , name , found ? "replaced" : "added" );
+	return __GIM_OK;
+}
+
+
+/* ---- attach, detach, open_attached --------------------------------------------------------------------------------- */
+
+_gim_flag	gim_gkdp_obj::attach( const char * exe_file , const char * gkdp_file ) {
+	_gim_Uint32 exe_size = 0 , pkg_size = 0 , off = 0 , old = 0;
+	_gim_buffer exe = gkdp_read_file( exe_file , &exe_size );
+	if ( exe == NULL )
+		return __GIM_NOT_OK;
+	bool has = gkdp_find_attached( exe , exe_size , &off , &old );
+	gim_memory->Unlock_and_free( exe );
+	if ( has ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::attach" , "[%s] has a package already: detach() it first" , exe_file );
+		return __GIM_NOT_OK;
+	}
+	_gim_buffer pkg = gkdp_read_file( gkdp_file , &pkg_size );
+	if ( pkg == NULL )
+		return __GIM_NOT_OK;
+	if ( ( pkg_size < 4 ) || ( memcmp( pkg , __GKP_TITLE_DATA , 4 ) != 0 ) ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::attach" , "[%s] is not a GKDP package" , gkdp_file );
+		gim_memory->Unlock_and_free( pkg );
+		return __GIM_NOT_OK;
+	}
+	unsigned char tail[ GKDP_TAIL_SIZE ];
+	memset( tail , 0 , sizeof( tail ) );
+	memcpy( tail , GKDP_TAIL_MAGIC , 8 );
+	unsigned long long s = pkg_size;
+	for ( int i = 0 ; i < 8 ; i++ )
+		tail[ 8 + i ] = (unsigned char) ( s >> ( 8 * i ) );
+	tail[ 16 ] = GKDP_TAIL_VERSION;		/* version, 32 bits little-endian; 4 reserved bytes stay 0 */
+
+	_gim_handler * out = gim_file_manager->open( exe_file , __GIM_FILE_POINTER , __GIM_APPEND );
+	_gim_flag ok = __GIM_NOT_OK;
+	if ( out != NULL ) {
+		ok = gim_file_manager->flush( out , pkg , (int) pkg_size );
+		if ( ok == __GIM_OK )
+			ok = gim_file_manager->flush( out , (_gim_buffer) tail , GKDP_TAIL_SIZE );
+		gim_file_manager->close( out );
+	}
+	gim_memory->Unlock_and_free( pkg );
+	if ( ok != __GIM_OK ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::attach" , "cannot append the package to [%s]" , exe_file );
+		return __GIM_NOT_OK;
+	}
+	gim_error->Set( GIM_ERROR_WARNING , "gim_gkdp_obj::attach" , "package [%s] attached to [%s]: the digital signature of the executable, if any, is no longer valid" , gkdp_file , exe_file );
+	return __GIM_OK;
+}
+
+
+_gim_flag	gim_gkdp_obj::detach( const char * exe_file , const char * gkdp_out ) {
+	_gim_Uint32 exe_size = 0 , off = 0 , size = 0;
+	_gim_buffer exe = gkdp_read_file( exe_file , &exe_size );
+	if ( exe == NULL )
+		return __GIM_NOT_OK;
+	if ( ! gkdp_find_attached( exe , exe_size , &off , &size ) ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::detach" , "[%s] has no package attached" , exe_file );
+		gim_memory->Unlock_and_free( exe );
+		return __GIM_NOT_OK;
+	}
+	if ( ( gkdp_out != NULL ) && ( gkdp_out[ 0 ] != '\0' ) && ( gkdp_write_file( gkdp_out , exe + off , size , NULL , 0 ) != __GIM_OK ) ) {
+		gim_memory->Unlock_and_free( exe );
+		return __GIM_NOT_OK;		/* the package could not be saved: the executable is not touched */
+	}
+	char tmp[ 1100 ];
+	snprintf( tmp , sizeof( tmp ) , "%s.tmp" , exe_file );
+	_gim_flag ok = gkdp_write_file( tmp , exe , off , NULL , 0 );
+	gim_memory->Unlock_and_free( exe );
+	if ( ( ok != __GIM_OK ) || ( gim_file_manager->move( tmp , exe_file ) != __GIM_OK ) ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::detach" , "[%s] not detached (a running program cannot change its own executable)" , exe_file );
+		return __GIM_NOT_OK;
+	}
+	gim_error->Set( GIM_ERROR_MESSAGE , "gim_gkdp_obj::detach" , "package detached from [%s]%s%s" , exe_file , gkdp_out ? " and saved to " : "" , gkdp_out ? gkdp_out : "" );
+	return __GIM_OK;
+}
+
+
+_gim_flag	gim_gkdp_obj::open_attached( const char * exe_file ) {
+	if ( startlist != NULL ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::open_attached" , "a package is open in this object: close() it first" , __GIM_NOT_OK );
+		return __GIM_NOT_OK;
+	}
+	_gim_Uint32 exe_size = 0 , off = 0 , size = 0;
+	_gim_buffer exe = gkdp_read_file( exe_file , &exe_size );
+	if ( exe == NULL )
+		return __GIM_NOT_OK;
+	if ( ! gkdp_find_attached( exe , exe_size , &off , &size ) ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_gkdp_obj::open_attached" , "[%s] has no package attached" , exe_file );
+		gim_memory->Unlock_and_free( exe );
+		return __GIM_NOT_OK;
+	}
+	attached = (_gim_buffer) gim_memory->Alloc( size , __GIM_MEM_OTHER , __GIM_HIDE );
+	if ( attached != NULL )
+		memcpy( attached , exe + off , size );
+	gim_memory->Unlock_and_free( exe );
+	if ( attached == NULL )
+		return __GIM_NOT_OK;
+	open_buffer( attached );
+	if ( startlist == NULL ) {			/* the header of the package is damaged: the reason is logged */
+		gim_memory->Unlock_and_free( attached );
+		attached = NULL;
+		return __GIM_NOT_OK;
+	}
 	return __GIM_OK;
 }
 

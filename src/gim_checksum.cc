@@ -250,6 +250,7 @@ size_t	gim_checksum_obj::sha1_buf( char * out , size_t size , char * buffer , _g
 	sha1.Sha1Digest_toStr( &computed , tmp );
 	if ( out == NULL || size < sizeof( tmp ) )
 		return 0;
+	/* Standard library motivation: memcpy() copies the 41 bytes of the ascii digest; no Gim class copies raw buffers. */
 	memcpy( out , tmp , sizeof( tmp ) );
 	return sizeof( tmp ) - 1;
 }

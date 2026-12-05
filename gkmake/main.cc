@@ -192,6 +192,8 @@ static void save_project_path( void ) {
 /* The make command used by a project that has a Makefile (default "make"). It is a setting of this machine:
    saved by -m in ~/.gim/gKmake/build.conf, section TOOLS, key make, written by the Gim parser (Lex B). */
 static char make_command[BUFF_DIM] = "make";
+/* The target of the make command for this run (-g TARGET), empty for the default target. Not saved: it is per run. */
+static char make_target[BUFF_DIM] = "";
 
 static void load_tools( void ) {
 	char path[BUFF_DIM];
@@ -756,7 +758,7 @@ int main( int argc , char *argv[] ) {
 	gim->error->set( "main" , "gkmake start here" );
 
 	gim_getopt_obj * gkopt = new gim_getopt_obj;
-	gkopt->scanopt( argc , argv , ":RN:A:P:I:S:D:F:X:M:H:B:T:C:E:t:K:m:V:coeshidanzqp" );
+	gkopt->scanopt( argc , argv , ":RN:A:P:I:S:D:F:X:M:H:B:T:C:E:t:K:m:V:g:coeshidanzqp" );
 
 	// CMake is preferred whenever CMakeLists.txt exists (build tree in ./build)
 		const bool use_cmake = ( gkmake_exist( "./CMakeLists.txt" ) != 0 );
@@ -1172,6 +1174,10 @@ int main( int argc , char *argv[] ) {
 				save_build_dir( gkopt->getoption()->argument );
 				break;
 			}
+			case 'g' : {
+				snprintf( make_target , sizeof( make_target ) , "%s" , gkopt->getoption()->argument );
+				break;
+			}
 			case 'm' : {
 				save_make_command( gkopt->getoption()->argument );
 				do_system = __GIM_NO;		// only saves the setting: no build
@@ -1408,7 +1414,8 @@ int main( int argc , char *argv[] ) {
 			sprintf( command , "%s" , cmake_build_cmd() );
 		else {
 			ensure_build_dir();
-			sprintf( command , "%s BUILD_DIR=%s" , make_command , build_dir );
+			/* -g TARGET runs that target of the Makefile (make TARGET BUILD_DIR=...); without -g, the default target */
+			snprintf( command , sizeof( command ) , "%s%s%s BUILD_DIR=%s" , make_command , make_target[ 0 ] ? " " : "" , make_target , build_dir );
 		}
 
 	if ( gkmake.parallel == __GIM_YES ) {

@@ -44,6 +44,7 @@
 #include "../include/gim_checksum.h"
 #include "../include/gim_sha256.h"
 #include "../include/gim_file.h"
+#include "../include/gim_string.h"
 
 
 _gim_flag	gim_db_obj::set_name( const char * dbname ) {
@@ -393,6 +394,21 @@ _gim_flag	gim_db_obj::exist_environment( const char * dbname ) {
 
 
 char * 	gim_db_obj::gdbs_getline( void ) {
+	if ( gdbs_mem ) {		// the script is in memory: same lines as fgets() gives (at most PRSR_MAX_LINE - 1 characters)
+		static char mem_line[PRSR_MAX_LINE];
+		__GIM_VCLEAR( mem_line , PRSR_MAX_LINE , char ,'\0' );
+		size_t n = 0;
+		while ( ( gdbs_mem_pos < gdbs_mem_size ) && ( n < PRSR_MAX_LINE - 1 ) ) {
+			char c = gdbs_mem[ gdbs_mem_pos++ ];
+			mem_line[ n++ ] = c;
+			if ( c == '\n' )
+				break;
+		}
+		mem_line[ n ] = '\0';
+		if ( gdbs_mem_pos >= gdbs_mem_size )
+			syntax->Feof = __GIM_ON;
+		return mem_line;
+	}
 	if ( ! gdbs_file ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::gdbs_getline" , "No open file" , __GIM_ERROR  );
 		return NULL;
@@ -410,6 +426,8 @@ char * 	gim_db_obj::gdbs_getline( void ) {
 
 
 _gim_flag	gim_db_obj::gdbs_open( void ) {
+	if ( gdbs_mem )				// in memory: nothing to open
+		return __GIM_OK;
 	if ( !strlen( gdbs_file_name ) ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::gdbs_open" , "No file name set" , __GIM_ERROR  );
 		return __GIM_ERROR;
@@ -426,6 +444,8 @@ _gim_flag	gim_db_obj::gdbs_open( void ) {
 
 
 void	gim_db_obj::gdbs_close( void ) {
+	if ( gdbs_mem )				// in memory: nothing to close (the buffer belongs to the caller)
+		return;
 	if ( !strlen( gdbs_file_name ) ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "prsr_lexical_class::gdbs_close" , "No file name set" , __GIM_ERROR  );
 	}
@@ -756,6 +776,26 @@ _gim_flag	gim_db_obj::gdbs_line_syntax_check( _gim_Uint8 NoT ) {
 }
 
 
+_gim_flag	gim_db_obj::init_from_gdbs_buffer( const char * buffer , _gim_Uint32 size ) {
+	if ( buffer == NULL ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_db_obj::init_from_gdbs_buffer" , "The GDBS buffer cannot be NULL" , __GIM_ERROR );
+		return __GIM_ERROR;
+	}
+	if ( gdbs_run != __GIM_NOT_RUNNING ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_db_obj::init_from_gdbs_buffer" , "GDBS engin is not in the correct state" , __GIM_ERROR );
+		return __GIM_ERROR;
+	}
+	gdbs_mem = buffer;
+	gdbs_mem_size = size;
+	gdbs_mem_pos = 0;
+	_gim_flag res = init_from_gdbs( "buffer" );
+	gdbs_mem = NULL;				// the caller keeps the buffer: never read it again after this call
+	gdbs_mem_size = 0;
+	gdbs_mem_pos = 0;
+	return res;
+}
+
+
 _gim_flag	gim_db_obj::init_from_gdbs( const char * gdbs_name ) {
 	_gim_int8 t = 0;
 	_gim_int8 s = 0;
@@ -812,7 +852,12 @@ _gim_flag	gim_db_obj::init_from_gdbs( const char * gdbs_name ) {
 		gdbs_line_num++;
 	}
 	gdbs_close();
+	/* The script runs in deferred mode: a PERMANENT table is written once at the end, and not at each INSERT (a script of
+	   1700 records took 9 seconds). The mode of the caller is restored, and the pending tables are written, also if the script fails. */
+	_gim_flag was_deferred = deferred;
+	deferred = __GIM_YES;
 	f = gdbs_execute();
+	set_deferred( was_deferred );
 	if ( f != __GIM_OK ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_db_obj::init_from_gdbs" , "GDBS script failed: see the previous messages" , __GIM_ERROR );
 		return __GIM_ERROR;
@@ -1000,6 +1045,20 @@ static int db_not_printable( const char * s ) {
 	return -1;
 }
 
+/* defined with the helpers of insert_record() (below): the same rules for the values of an INSERT script */
+static _gim_flag db_normalise( const char * op_name , _gim_db_field * f , const char * given , char * out );
+
+/* the value of a script INSERT for the field f: true/false are YES/NO for a BOOL field, then the rules of insert_record() */
+static _gim_flag db_script_value( _gim_db_field * f , const char * raw , char * out ) {
+	if ( f->type == GIM_DB_TYPE_BOOL ) {
+		if ( strcmp( raw , "true" ) == 0 )
+			return db_normalise( "INSERT" , f , "YES" , out );
+		if ( strcmp( raw , "false" ) == 0 )
+			return db_normalise( "INSERT" , f , "NO" , out );
+	}
+	return db_normalise( "INSERT" , f , raw , out );
+}
+
 _gim_flag	gim_db_obj::gdbs_execute( void ) {
 	if ( ! gdbs_script->items() ) {
 		gim_error->Set( GIM_ERROR_WARNING , "gim_db_obj::gdbs_execute" , "Script list is empty. Nothing to do." );
@@ -1034,8 +1093,11 @@ _gim_flag	gim_db_obj::gdbs_execute( void ) {
 				case __GDBS_PIN_TABLE : {
 					gim_error->Set( GIM_ERROR_DEBUG , "gim_db_obj::gdbs_execute" , "EXECUTING LINE [%3d] : PIN TABLE..." , line->lline  );
 					if ( db->pin == __GIM_YES ) {
-						gim_error->Set( GIM_ERROR_WARNING , "gim_db_obj::gdbs_execute" , "A table is already pinned [%s]" , db->pin_table );
-						break;
+						/* A table is still pinned: the ADD FIELD and SET FIELD lines that follow would go to it and not to the new
+						   one, and every INSERT would be skipped. It is a mistake of the script (an UNPIN TABLE is missing), not
+						   a warning: the script stops here. */
+						gim_error->Set( GIM_ERROR_CRITICAL , "gim_db_obj::gdbs_execute" , "line %d: PIN TABLE [%s] but the table [%s] is still pinned: UNPIN TABLE is missing. The script is stopped." , line->lline , line->fparameter , db->pin_table );
+						return __GIM_ERROR;
 					}
 					if ( table_exist( line->fparameter ) == __GIM_YES ) {
 						strcpy( db->pin_table , line->fparameter );
@@ -1083,18 +1145,28 @@ _gim_flag	gim_db_obj::gdbs_execute( void ) {
 				case __GDBS_INSERT : {
 					gim_error->Set( GIM_ERROR_DEBUG , "gim_db_obj::gdbs_execute" , "EXECUTING LINE [%3d] : INSERT..." , line->lline  );
 					if ( db->pin == __GIM_YES ) {
-						gim_error->Set( GIM_ERROR_WARNING , "gim_db_obj::gdbs_execute" , "A table is already pinned [%s]" , db->pin_table );
+						gim_error->Set( GIM_ERROR_CRITICAL , "gim_db_obj::gdbs_execute" , "line %d: INSERT [%s] skipped: the table [%s] is still pinned (UNPIN TABLE is missing)" , line->lline , line->fparameter , db->pin_table );
+						result = __GIM_ERROR;
 						break;
 					}
 					if ( table_exist( line->fparameter ) == __GIM_YES ) {
-						/* the values come first: a record with a character that is not printable is refused whole */
+						/* the values come first: a value that is not printable, or not valid for its field type (FLOAT, BOOL, ...),
+						   refuses the record whole, as insert_record() does */
 						bool bad_value = false;
+						_gim_db_table * Tt = seek_table( line->fparameter );
 						for ( _gim_Uint8 vi = 1 ; vi <= line->ins->items() ; vi++ ) {
 							_gim_gdbs_line_insert * Tchk = (_gim_gdbs_line_insert *) line->ins->get_item( vi );
-							if ( ( Tchk != NULL ) && ( db_not_printable( Tchk->value.value.Char ) >= 0 ) ) {
+							if ( Tchk == NULL )
+								continue;
+							if ( db_not_printable( Tchk->value.value.Char ) >= 0 ) {
 								gim_error->Set( GIM_ERROR_CRITICAL , "gim_db_obj::gdbs_execute" , "INSERT: field %s has a character that is not printable: the record is refused" , Tchk->label );
 								bad_value = true;
+								continue;
 							}
+							_gim_db_field * Tf = ( Tt != NULL ) ? (_gim_db_field *) Tt->fields->get_item( vi ) : NULL;
+							char norm[ 512 ];
+							if ( ( Tf != NULL ) && ( db_script_value( Tf , Tchk->value.value.Char , norm ) != __GIM_OK ) )
+								bad_value = true;
 						}
 						if ( bad_value ) {
 							result = __GIM_ERROR;
@@ -1132,7 +1204,13 @@ _gim_flag	gim_db_obj::gdbs_execute( void ) {
 										break;
 									}
 									case GIM_DB_TYPE_FLOAT : {
-
+										/* the same value as insert_record(): the normalised text, read with to_float() (the point is always '.') */
+										char norm[ 512 ];
+										db_script_value( Tfield , Tlins->value.value.Char , norm );
+										gim_string_obj nv;
+										nv.set( norm );
+										Tv->value.Float = (float) nv.to_float();
+										db->Ttab->Tdata->AddKey( Trec->hash , Tfield->name , Tv->value.Float );
 										break;
 									}
 									case GIM_DB_TYPE_PERCENTAGE : {
@@ -1141,11 +1219,10 @@ _gim_flag	gim_db_obj::gdbs_execute( void ) {
 										break;
 									}
 									case GIM_DB_TYPE_BOOL : {
-										if      ( lex->str_equal( lex->str_down( Tlins->value.value.Char , strlen( Tlins->value.value.Char ) ) , "true" ) == __GIM_YES )
-											Tv->value.Bool = __GIM_TRUE;
-										else if ( lex->str_equal( lex->str_down( Tlins->value.value.Char , strlen( Tlins->value.value.Char ) ) , "false" ) == __GIM_YES )
-											Tv->value.Bool = __GIM_FALSE;
-										db->Ttab->Tdata->AddKeyFlag( Trec->hash , Tfield->name , Tv->value.Bool );
+										/* YES or NO, as insert_record() writes them (true/false are accepted by the script) */
+										char norm[ 512 ];
+										db_script_value( Tfield , Tlins->value.value.Char , norm );
+										db->Ttab->Tdata->AddKeyFlag( Trec->hash , Tfield->name , ( strcmp( norm , "YES" ) == 0 ) ? __GIM_YES : __GIM_NO );
 										break;
 									}
 									case GIM_DB_TYPE_FLAG : {
@@ -1183,8 +1260,7 @@ _gim_flag	gim_db_obj::gdbs_execute( void ) {
 								}
 								Trec->values->add_item( Tv );
 							}
-							if ( db->type == GIM_DB_PERMANENT ) 
-								db->Ttab->Tdata->Write();
+							save_table( db->Ttab );		/* deferred while the script runs: written once at the end, not at each record */
 							line->ins->destroy_list();					
 						}
 						else {

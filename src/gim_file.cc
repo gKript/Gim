@@ -220,7 +220,8 @@ void		gim_file_manager_obj::open_fd( gim_file_manager_list *	item , _gim_flag mo
 			break;
 		}
 		case __GIM_APPEND : {
-			item->hand->fd = ::open( item->hand->name , O_APPEND | O_CREAT | O_BINARY );
+			/* O_WRONLY: without it the file was open for reading only (O_RDONLY is 0) and every write failed */
+			item->hand->fd = ::open( item->hand->name , O_WRONLY | O_APPEND | O_CREAT | O_BINARY , 0644 );
 			break;
 		}
 		default : {
@@ -550,7 +551,7 @@ _gim_flag	gim_file_manager_obj::flush( _gim_handler * hand , _gim_buffer data , 
 	gim_file_manager_list * tmp = NULL;
 	tmp = item( hand->name );
 	if ( tmp == NULL ) return __GIM_NOT_OK;
-	if ( tmp->mode == __GIM_WRITE ) {
+	if ( ( tmp->mode == __GIM_WRITE ) || ( tmp->mode == __GIM_APPEND ) ) {		/* append writes too (it used to be refused) */
 		switch ( tmp->method ) {
 			case __GIM_FILE_DESCRIPTOR : {
 				write( hand->fd , data , data_len );
@@ -568,10 +569,8 @@ _gim_flag	gim_file_manager_obj::flush( _gim_handler * hand , _gim_buffer data , 
 		gim_error->set( "gim_file_obj::flush" , "Flushed succesfully" );
 		return __GIM_OK;
 	}
-	else 
-		if ( tmp->mode != __GIM_WRITE ) {
-			gim_error->set( GIM_ERROR_CRITICAL , "gim_file_obj::flush" , "Flush is possible in __GIM_WRITE only" , __GIM_ERROR );
-		}
+	else
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_file_obj::flush" , "Flush is possible in __GIM_WRITE or __GIM_APPEND only" , __GIM_ERROR );
 	return __GIM_NOT_OK;
 }
 
@@ -589,6 +588,28 @@ _gim_flag			gim_file_manager_obj::DELETE( const char * fname ) {
 		return __GIM_OK;
 	}
 	return __GIM_NOT_OK;
+}
+
+
+/* No class of Gim renames a file: rename() of the C library is the system call for it (the file manager owns the
+   file operations, as DELETE does with remove()). Windows refuses to rename onto an existing file: the target is deleted first. */
+_gim_flag			gim_file_manager_obj::move( const char * from , const char * to ) {
+	/* standard library: the same lock of the other file manager methods (Gim has no mutex class yet, see TODO gim_mutex) */
+	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	if ( ( from == NULL ) || ( to == NULL ) || ( exist( from ) != __GIM_EXIST ) ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_file_manager_obj::move" , "nothing to move: [%s] does not exist" , from ? from : "(null)" );
+		return __GIM_NOT_OK;
+	}
+	if ( ( exist( to ) == __GIM_EXIST ) && ( DELETE( to ) != __GIM_OK ) ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_file_manager_obj::move" , "[%s] cannot be replaced: [%s] is kept" , to , from );
+		return __GIM_NOT_OK;
+	}
+	if ( rename( from , to ) != 0 ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_file_manager_obj::move" , "[%s] not renamed to [%s]: the data is still in [%s]" , from , to , from );
+		return __GIM_NOT_OK;
+	}
+	gim_error->Set( GIM_ERROR_MESSAGE , "gim_file_manager_obj::move" , "[%s] moved to [%s]" , from , to );
+	return __GIM_OK;
 }
 
 /*---------------------------------/
@@ -773,7 +794,7 @@ _gim_buffer	gim_file_obj::load( void ) {
 }
 
 _gim_flag	gim_file_obj::flush( char * data , int data_len ) {
-	if ( ( mode == __GIM_WRITE ) && ( exist == __GIM_EXIST ) ) {
+	if ( ( ( mode == __GIM_WRITE ) || ( mode == __GIM_APPEND ) ) && ( exist == __GIM_EXIST ) ) {
 		switch ( method ) {
 			case __GIM_FILE_DESCRIPTOR : {
 				write( handler->fd , data , data_len );
@@ -792,8 +813,8 @@ _gim_flag	gim_file_obj::flush( char * data , int data_len ) {
 		return __GIM_OK;
 	}
 	else {
-		if ( mode != __GIM_WRITE ) {
-			gim_error->set( GIM_ERROR_CRITICAL , "gim_file_obj::flush" , "Flush is possible in __GIM_WRITE only" , __GIM_ERROR );
+		if ( ( mode != __GIM_WRITE ) && ( mode != __GIM_APPEND ) ) {
+			gim_error->set( GIM_ERROR_CRITICAL , "gim_file_obj::flush" , "Flush is possible in __GIM_WRITE or __GIM_APPEND only" , __GIM_ERROR );
 		}
 		else if  ( exist == __GIM_EXIST ) {
 			gim_error->set( GIM_ERROR_CRITICAL , "gim_file_obj::flush" , "The file not exist" , __GIM_ERROR );

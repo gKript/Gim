@@ -916,6 +916,8 @@
 	- ADD FIELD and SET FIELD always come after PIN TABLE
 	- the ids of the fields start from 1: a field numbered 0 is lost when the database is read again
 	- the file must exist: a missing file stops the program
+	- the script can also come from a buffer in memory (init_from_gdbs_buffer), for example a file packed in a GKDP:
+	  take the item with gim_gkdp_obj::take() and pass its data and size to the database object
 	- a second script needs a new database object
 
 		\section	gimdoc_gdbs_commands	Commands

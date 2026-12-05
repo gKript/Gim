@@ -218,6 +218,16 @@
 			*/
 			_gim_flag				DELETE  ( const char * fname );
 
+			/*! \brief	Moves (renames) a file. When the target exists it is replaced: it is deleted first, because Windows
+						refuses to rename onto an existing file.
+				\warning	If the rename fails after the target was deleted, the target is lost and the data stays in \a from.
+						The message in the log names both files.
+				\param	from	The file to move
+				\param	to		The new name
+				\return	\a __GIM_OK if the file is moved, \a __GIM_NOT_OK if not (the reason is logged)
+			*/
+			_gim_flag				move	( const char * from , const char * to );
+
 		private:
 	friend	class gim_file_obj;
 	friend	class gim_obj;

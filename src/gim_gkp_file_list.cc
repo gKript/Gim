@@ -85,6 +85,9 @@ void		gim_gkdp_obj::add( const char * name , _gim_buffer data , int size ) {
 	strcpy( currentlist->name , name );
 	currentlist->size = size;
 	currentlist->handle = data;
+	/* the header counts the items after the root (the reader reads members + 1 entries): without this a package built with
+	   set_manual() and add() was written with 0 members, and its items were never read back */
+	header.members = endlist->id;
 	sprintf( message , "Adding member %s..." , name );
 	gim_error->set( "gim_gkdp_obj::add" , message );
 }

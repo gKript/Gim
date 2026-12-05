@@ -135,7 +135,8 @@ int		gim_time_obj::process_msec( void ) {
 	return (int) ( now.tv_usec / 1000 );
 }
 
-/* Writes the current local date in buf, format "%A %d-%m-%Y %H:%M:%S". Thread-safe (localtime_r / localtime_s).
+/* Standard library motivation: strftime() formats the date, and no Gim class formats dates; localtime_r / localtime_s are the
+   thread-safe calls (localtime shares a static buffer). Writes the current local date in buf, format "%A %d-%m-%Y %H:%M:%S". Thread-safe.
    Returns the number of characters written, 0 when the buffer is too small. */
 size_t	gim_time_obj::date_buf( char * buf , size_t size ) {
 	time_t		tp;

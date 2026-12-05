@@ -189,7 +189,8 @@ Crash e perdita di dati:
 - [ ] `read_tables`: se il file di struttura di una tabella non esiste (tabella permanente senza campi, mai scritto), `Tstruct` non e' mai stato `Up` e `GetKeyINT` legge un puntatore nullo.
 - [ ] Un record con un valore di 64 caratteri o piu', o vuoto: `AddKey` rifiuta, il risultato di `insert_record` non lo controlla, `items` sale e torna `__GIM_OK`. Il record resta senza quel campo.
 - [ ] INSERT di script (`gdbs_execute`): i valori sono assegnati ai campi per POSIZIONE, le etichette sono ignorate; con meno coppie dei campi `get_item( i )` torna NULL e viene usato; nessun controllo del tipo ne' della chiave.
-- [ ] INSERT di script, tipo FLOAT: il caso e' vuoto, il valore non viene scritto. BOOL: scrive TRUE/FALSE, mentre `insert_record` scrive YES/NO.
+- [x] INSERT di script, tipo FLOAT e BOOL: CORRETTO 2026-12-03. Lo script usa `db_script_value` (che passa da `db_normalise`, la regola di `insert_record`): FLOAT scritto come `insert_record`, BOOL scritto YES/NO (`true`/`false` accettati e tradotti), un valore non valido (`abc` per FLOAT, `maybe` per BOOL) rifiuta il record. Test `test/gim_db_script_types_test.cc` (6 controlli: lo script esporta lo stesso testo dell'API). Resta aperta la voce sopra (valori per posizione, meno coppie dei campi).
+- [ ] Un database lasciato in un disco da una run precedente: `CREATE DB` lo riusa e le `ADD FIELD` falliscono con "Key already exists"; la lista dei campi resta incompleta e un `INSERT` successivo va in crash (`get_item` NULL, poi `atoi(NULL)`). Visto 2026-12-03 nei test (ora puliti all'inizio).
 - [ ] `read_tables`: i campi sono letti con id da 1 a N; gli script vecchi (`db/valtemp_db.gkdbs`) usano `ADD FIELD 0`: dopo la rilettura il campo 0 manca e quello N non si trova.
 - [ ] `make_add_field`: il risultato di `AddKey` e' ignorato: con un id ripetuto o saltato i campi in memoria e nel file non coincidono, e `fields_number` sale lo stesso.
 
@@ -364,3 +365,28 @@ Letti nel sorgente (`src/gim_getopt.cc`, `include/gim_getopt.h`). Non corretti, 
 ## Lettere accentate (2026-11-30)
 - [x] gim_string: upper() e lower() cambiano le lettere latine accentate in UTF-8 (U+00C0..U+00FE, escluse × e ÷, e ß senza maiuscola). Test in test/gim_string_test.cc (94 controlli, ALL OK).
 - [ ] gim_lexical: str_up() e str_down() sono ancora byte per byte: le lettere accentate non cambiano. Il tokenizzatore usa gim_string, ma va allineato.
+
+## Classe USB e programmazione PIC (2026-12-01, idea, da fare con un PC e hardware)
+- [ ] Verificare per prima cosa l'help di `ipecmd` (MPLAB X, anche su Linux): se elenca i programmatori collegati, la classe USB può aspettare.
+- [ ] `gim_usb_obj`: elenco dei dispositivi USB con VID, PID e nome. Windows con SetupAPI (niente PowerShell), Linux con `/sys/bus/usb/devices/*/idVendor` e `idProduct`. Ogni chiamata di sistema motivata nel commento. Test su Proxima o Ancarlo.
+- [ ] Usi previsti: programmatore PIC (ICD, PICkit) per gkmakeUI, seriale di PicGIM, periferiche Raspberry.
+- [ ] gkmake: passo `program` che lancia `ipecmd` sul `.hex` (Windows e Linux; percorsi e flag da verificare sulla documentazione Microchip), con programmatore e chip in `build.conf`. Il front-end grafico (pulsante "Programma" in gkmakeUI) sta in GimUI.
+- [ ] Richiede un PC con compilatore e una scheda PIC collegata: non fattibile sul PC di lavoro. Da fare su Proxima, con l'ICD dell'utente collegato.
+- [ ] Criterio di accettazione: su Proxima, con l'ICD collegato, la classe elenca il programmatore; il passo `program` scrive il `.hex` di PicGIMX e la rilettura dà lo stesso hash. Ogni scrittura su chip richiede conferma esplicita.
+
+## gkmake: modalità watch (2026-12-01, idea)
+- [ ] Opzione attivabile (per esempio `gkmake -w`) che ricompila quando cambia un file del progetto.
+- [ ] Controllo dei file con le notifiche del sistema: `ReadDirectoryChangesW` su Windows, `inotify` su Linux. Il polling resta come riserva dove le notifiche non ci sono.
+- [ ] Ritardo (debounce) prima di ricompilare, così un salvataggio che tocca più file fa una sola build.
+- [ ] Da provare su Proxima con PicGIMX: salvataggio, build, riepilogo della memoria.
+
+## gkmake: integrazione con VS Code (2026-12-01)
+- [ ] Passo 1: `tasks.json` nel progetto che lancia `gkmake` (Ctrl+Shift+B), con un problem matcher per i warning e gli errori di XC8, così compaiono cliccabili nella scheda Problemi. Nessuna estensione.
+- [ ] Passo 2 (dopo il passo 1): estensione VS Code con pulsanti nella barra di stato, barra di avanzamento da `gkmake -p`, scelta di progetto e target. Pubblicazione su Visual Studio Marketplace e su Open VSX (per Cursor e VSCodium).
+- [ ] Da provare su Proxima con PicGIMX: il problem matcher deve riconoscere i messaggi di XC8 e il codice di uscita 6 (warning).
+
+## Database da script GDBS in memoria (2026-12-04)
+
+- [x] `gim_db_obj::init_from_gdbs_buffer(buffer, size)`: script GDBS da buffer (es. un file dentro un GKDP). Test `test/gim_db_gdbs_buffer_test.cc` (8 controlli, ALL OK).
+- [ ] `test/gim_db_printable_test.cc` non linka: usa `alloc_live`, che non esiste in libgim. Già così prima di queste modifiche.
+- [ ] Documentazione Doxygen (`gkmake -d`) non rigenerata dopo le modifiche di GKDP e di `init_from_gdbs_buffer`: da verificare che la pagina GDBS e la classe gim_gkdp_obj compaiano.

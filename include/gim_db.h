@@ -227,6 +227,14 @@
 				\return		__GIM_OK when every command of the script succeeds
 			*/
 			_gim_flag			init_from_gdbs			( const char * gdbs_name );
+			/*! Creates the database from a GDBS script held in memory, and runs it: the same as init_from_gdbs(), but the
+				script is read from a buffer, for example a file packed in a GKDP (see gim_gkdp_obj::take()). The buffer
+				must stay valid during the call; it does not need a terminating zero. It works once for each object.
+				\param buffer	the text of the GDBS script
+				\param size		size of the script in bytes
+				\return		__GIM_OK when every command of the script succeeds
+			*/
+			_gim_flag			init_from_gdbs_buffer	( const char * buffer , _gim_Uint32 size );
 			/*! Checks the syntax of the current GDBS line.
 				\param NoT	number of tokens of the line
 				\return		__GIM_OK when the syntax is valid
@@ -365,6 +373,9 @@
 			char				comment[1024];			/*!< comment of the database */
 
 			_gim_handler		* gdbs_file;			/*!< handle of the GDBS script file */
+			const char			* gdbs_mem;				/*!< GDBS script in memory (init_from_gdbs_buffer); NULL when the script is a file */
+			_gim_Uint32			gdbs_mem_size;			/*!< size of the GDBS script in memory */
+			_gim_Uint32			gdbs_mem_pos;			/*!< next byte of the GDBS script in memory */
 			volatile _gim_flag	gdbs_run;				/*!< state of the GDBS execution */
 
 			volatile _gim_flag	initiated;				/*!< __GIM_YES when the database is initialized */
@@ -416,6 +427,9 @@
 					syntax->Feof = __GIM_OFF;
 					gdbs_script  = new _gim_list;
 					gdbs_run = __GIM_NOT_RUNNING;
+					gdbs_mem = NULL;
+					gdbs_mem_size = 0;
+					gdbs_mem_pos = 0;
 					gim_error->set( "gim_db_obj::gim_db_obj" , "DB : Constructor end" );
 				}
 				else
@@ -598,6 +612,7 @@
 	| Purpose | Methods |
 	|---------|---------|
 	| Create from a script | init_from_gdbs() |
+	| Create from a script in memory (e.g. in a GKDP) | init_from_gdbs_buffer() |
 	| Open an existing database | read(), exist_environment() |
 	| Name and properties | set_name(), get_name(), set_property() |
 	| Tables | tables_count(), table_at(), seek_table(), table_exist(), drop_table() |
@@ -733,7 +748,14 @@
 	- The pointers to the tables (\c _gim_db_table) and the strings returned by the key/value class are valid until the database is deleted.
 	- seek_table() and table_exist() take a \c char * and not a \c const char *.
 	- The fields of a table are numbered from 1 in the script. A script with the first field numbered 0 (as the old files in \c db/) loses that field when the database is read again.
-	- The shell, when it saves a record, passes by insert_record(): the INSERT of a script does not do the same checks.
+	- In a script every table that is pinned with PIN TABLE must be released with UNPIN TABLE before the next PIN TABLE (and
+	  before the INSERT lines). A PIN TABLE while another table is pinned is an error: the script stops there. It used to be a
+	  warning, and then the fields of all the tables went to the first one and every INSERT was skipped.
+	- init_from_gdbs() runs the script in deferred mode: a PERMANENT table is written once at the end, not at each INSERT.
+	- The shell, when it saves a record, passes by insert_record(). The INSERT of a script checks every value with the same rules
+	  (INT, FLOAT, BOOL, FLAG, printable text): a value that is not valid refuses that record and makes the script fail, and the
+	  FLOAT and BOOL values are stored as insert_record() stores them (BOOL as YES or NO; "true" and "false" are accepted and
+	  become YES and NO). The values are still assigned to the fields by position, and the labels are ignored.
 */
 
 
