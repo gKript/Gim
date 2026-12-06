@@ -235,6 +235,10 @@ void		gim_file_manager_obj::open_fd( gim_file_manager_list *	item , _gim_flag mo
 void	gim_file_manager_obj::close( _gim_handler * hand ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
 	gim_file_manager_list *	item;
+	if ( hand == NULL ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_file_manager_obj::close" , "The handler cannot be NULL" , __GIM_ERROR );
+		return;
+	}
 	//~ gim_error->set( "gim_file_manager_obj::close" , "Getting item pointer from handler" );
 	item = gim_file_manager_obj::item( hand->name );
 	if ( item != NULL ) {
@@ -544,6 +548,10 @@ _gim_buffer		gim_file_manager_obj::load( _gim_handler * hand ) {
 
 _gim_flag	gim_file_manager_obj::flush( _gim_handler * hand , _gim_buffer data , int data_len ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	if ( hand == NULL ) {
+		gim_error->set( GIM_ERROR_CRITICAL , "gim_file_obj::flush" , "The handler cannot be NULL" , __GIM_ERROR );
+		return __GIM_NOT_OK;
+	}
 	if ( data == NULL ) {
 		gim_error->set( GIM_ERROR_CRITICAL , "gim_file_obj::flush" , "The source buffer cannot be NULL" , __GIM_ERROR );
 		return __GIM_NOT_OK;
@@ -692,16 +700,22 @@ gim_file_obj::gim_file_obj( const char * filename , _gim_flag Method , _gim_flag
 }
 
 
+/* After close() the handler is NULL (see close()): the accessors below check it, so a closed object gives an
+   empty answer and a log message instead of reading freed memory. */
+
 char *	gim_file_obj::name( void ) {
-	return handler->name;	
+	if ( handler == NULL ) return NULL;
+	return handler->name;
 }
 
 _gim_Uint32	gim_file_obj::size( void ) {
+	if ( handler == NULL ) return 0;
 	return handler->size;
 }
 
 
 _gim_Uint32	gim_file_obj::size( _gim_Uint32 offset ) {
+	if ( handler == NULL ) return 0;
 	return ( handler->size - offset );
 }
 
@@ -712,7 +726,15 @@ struct stat *	gim_file_obj::get_stat( void ) {
 
 
 void	gim_file_obj::close( void ) {
+	/* the manager frees the handler when the file is closed: keep no pointer to it, so a second close() is refused
+	   here and does not read freed memory */
+	if ( handler == NULL ) {
+		gim_error->set( GIM_ERROR_WARNING , "gim_file_obj::close" , "The file is already closed" , __GIM_ERROR );
+		return;
+	}
 	gim_file_manager->close( handler );
+	handler = NULL;
+	f_buffer = NULL;		/* the buffer was freed with the handler */
 }
 
 
@@ -732,6 +754,7 @@ _gim_flag	gim_file_obj::error( void ) {
 
 
 _gim_flag	gim_file_obj::type( void ) {
+	if ( handler == NULL ) return __GIM_FILE_UNKNOWN;
 	if ( gim_utils.isdir( this->handler->name ) == __GIM_YES )
 		return __GIM_REGULAR_NODE;
 	if ( gim_utils.isregular( this->handler->name ) == __GIM_YES ) {
@@ -751,6 +774,10 @@ _gim_flag	gim_file_obj::type( void ) {
 
 
 _gim_buffer	gim_file_obj::load( void ) {
+	if ( handler == NULL ) {
+		gim_error->set( GIM_ERROR_WARNING , "gim_file_obj::load" , "The file is closed" , __GIM_ERROR );
+		return NULL;
+	}
 	if ( handler->loadp != NULL ) {
 		gim_error->set( GIM_ERROR_WARNING , "gim_file_obj::load" , "File already loaded" , __GIM_ERROR );
 		return handler->loadp;
@@ -794,6 +821,10 @@ _gim_buffer	gim_file_obj::load( void ) {
 }
 
 _gim_flag	gim_file_obj::flush( char * data , int data_len ) {
+	if ( handler == NULL ) {
+		gim_error->set( GIM_ERROR_WARNING , "gim_file_obj::flush" , "The file is closed" , __GIM_ERROR );
+		return __GIM_NOT_OK;
+	}
 	if ( ( ( mode == __GIM_WRITE ) || ( mode == __GIM_APPEND ) ) && ( exist == __GIM_EXIST ) ) {
 		switch ( method ) {
 			case __GIM_FILE_DESCRIPTOR : {
@@ -825,6 +856,10 @@ _gim_flag	gim_file_obj::flush( char * data , int data_len ) {
 
 
 _gim_flag	gim_file_obj::put( const char * string ) {
+	if ( handler == NULL ) {
+		gim_error->set( GIM_ERROR_WARNING , "gim_file_obj::puts" , "The file is closed" , __GIM_ERROR );
+		return __GIM_NOT_OK;
+	}
 	if ( ( mode == __GIM_WRITE ) && ( exist == __GIM_EXIST ) ) {
 		switch ( method ) {
 			case __GIM_FILE_DESCRIPTOR : {
@@ -856,6 +891,10 @@ _gim_flag	gim_file_obj::put( const char * string ) {
 
 char *	gim_file_obj::load_gch( void ) {
 	unsigned int len , c;
+	if ( handler == NULL ) {
+		gim_error->set( GIM_ERROR_WARNING , "gim_file_obj::load_gch" , "The file is closed" , __GIM_ERROR );
+		return NULL;
+	}
 	for ( len = 0 ; getc ( handler->fp ) != EOF ; len++ ) ;
 	rewind( handler->fp );
 	handler->loadp = (char *)gim_memory->Alloc( len * sizeof( char ) , __GIM_MEM_FOBJ_LOAD_GCH /*, __GIM_HIDE*/ );
@@ -869,6 +908,7 @@ char *	gim_file_obj::load_gch( void ) {
 
 
 void		gim_file_obj::unload( void ) {
+	if ( handler == NULL ) return;
 	if ( handler->loadp != NULL ) {
 		if ( gim_memory->Free( handler->loadp ) == __GIM_OK ) {
 			handler->loadp = NULL;		// clear it: a later load() must not return the freed buffer
@@ -881,14 +921,17 @@ void		gim_file_obj::unload( void ) {
 
 
 FILE *	gim_file_obj::fp( void ) {
+	if ( handler == NULL ) return NULL;
 	return handler->fp;
 }
 
 int		gim_file_obj::fd( void ) {
+	if ( handler == NULL ) return -1;
 	return handler->fd;
 }
 
 char *	gim_file_obj::fm( void ) {
+	if ( handler == NULL ) return NULL;
 	return handler->fm;
 }
 

@@ -53,7 +53,7 @@ int main( void ) {
 
 /*
 	Compile as for gim_list_test.cc (MinGW, Windows), with the libgim.a of this machine's build folder:
-	  g++ -std=c++17 -I include test/gim_lexical_case_test.cc build-<host>/libgim.a -static \
+	  g++ -std=c++17 -I include test/gim_lexical_case_test.cc build_e/libgim.a -static \
 	      -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32 \
 	      -o <folder>/gim_lexical_case_test.exe
 */

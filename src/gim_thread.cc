@@ -43,7 +43,7 @@
 #include <string>
 
 /* Classes that use or plan a thread. Add a name here when a new class gets a thread. */
-static const char * const gim_thread_known_classes[] = { "gim_interface" , "gim_serial" , "gim_stat" , "gim_gkfp" };
+static const char * const gim_thread_known_classes[] = { "gim_interface" , "gim_serial" , "gim_stat" , "gim_gkfp" , "gim_signal" };
 #define GIM_THREAD_KNOWN_CLASSES_NUMBER	( sizeof( gim_thread_known_classes ) / sizeof( gim_thread_known_classes[ 0 ] ) )
 
 _gim_flag	gim_thread_allowed( const char * class_name ) {

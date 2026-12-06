@@ -84,6 +84,8 @@ void gim_obj::gim_init( void ) {
 	
 	internal_gim	= this;
 
+	signals			= new gim_signal_obj;
+
 	memory->up();
 	gim_log->start();
 	home->up();
@@ -116,6 +118,10 @@ void gim_obj::gim_init( void ) {
 void gim_obj::gim_release( void ) {
 	set_state( __GIM_TH_EXIT );
 	error->set( "gim_base_obj::release" , 18 );
+
+	// the handlers go back to what they were before the objects they log with disappear
+	delete signals;
+	signals = NULL;
 
 	delete crypt;
 	crypt= NULL;
@@ -189,6 +195,7 @@ void gim_obj::down( _gim_flag code ) {
 	set_state( __GIM_TH_EXIT );
 	error->set( GIM_ERROR_MESSAGE , "gim_base_obj::down" , "Gim shutdown." , __GIM_OK );
 	error->set( "gim_base_obj::down" , 18 );
+	signals->auto_dispatch( __GIM_NO );
 	gim_file_manager->release();
 	gim_identity->release();
 	home->down();

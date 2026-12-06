@@ -196,6 +196,7 @@ void	gim_home_obj::up( void ) {
 			#endif
 			gim_conf->AddKey(		"version" 			, "version"				, gim_version_small() );
 			gim_conf->AddKeyFlag(	"system" 			, "sig_trap"			, __GIM_ON );
+			gim_conf->AddKeyFlag(	"system" 			, "sig_auto_dispatch"	, __GIM_OFF );
 			gim_conf->AddKey(		"crypt" 			, "iterations"			, 2 );
 			gim_conf->AddKeyFlag(	"error"				, "verbose_on_critical"	, __GIM_YES );
 			gim_conf->AddKey( 		"debug"				, "debug_format"		, DEBUG_FORMAT_DEFAULT );
@@ -208,6 +209,8 @@ void	gim_home_obj::up( void ) {
 			gim_conf->AddKeyFlag(	"memory"			, "alloc_limit"			, __GIM_YES );
 			gim_conf->AddKey(		"memory"			, "limit"				, "75%" );
 			gim_conf->AddKeyFlag(	"memory"			, "default_lock"		, __GIM_MEM_LOCK );
+			gim_conf->AddKey(		"memory"			, "page_size_kb"		, "1024" );
+			gim_conf->AddKey(		"memory"			, "page_small_max"		, "1024" );
 			gim_conf->AddKeyFlag(	"alias"				 , "enable"				, __GIM_YES );
 			gim_conf->AddKeyFlag(	"alias"				, "lex"					, __LEX_C );
 			gim_conf->AddKeyFlag(	"compatibility"		, "enable"				, __GIM_NO );
@@ -319,6 +322,25 @@ void	gim_home_obj::up( void ) {
 			}
 			else {
 				gim_conf->AddKey( "memory" , "log_file_name" , "test_log_manager_file_name" );
+				changed = __GIM_YES;
+			}
+			/* sizes of gim_memory_page_obj: added to an existing gim.conf with their defaults */
+			IF_EXIST_KEY_IN_CONF( "memory" , "page_size_kb" ) {
+			}
+			else {
+				gim_conf->AddKey( "memory" , "page_size_kb" , "1024" );
+				changed = __GIM_YES;
+			}
+			IF_EXIST_KEY_IN_CONF( "memory" , "page_small_max" ) {
+			}
+			else {
+				gim_conf->AddKey( "memory" , "page_small_max" , "1024" );
+				changed = __GIM_YES;
+			}
+			IF_EXIST_KEY_IN_CONF( "system" , "sig_auto_dispatch" ) {
+			}
+			else {
+				gim_conf->AddKeyFlag( "system" , "sig_auto_dispatch" , __GIM_OFF );
 				changed = __GIM_YES;
 			}
 			IF_EXIST_KEY_IN_CONF( "version" , "milestone" ) {

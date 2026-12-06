@@ -269,6 +269,56 @@ extern "C" char * strsignal( int sig ) {
 	}
 }
 
+/* Close of the console, logoff and shutdown: Windows calls this from its own thread and ends the process when it returns.
+   So it tells the program to stop and waits (up to 4 seconds) for gim_console_finished(). Ctrl+C and Ctrl+Break are not
+   handled here: they arrive as SIGINT and SIGBREAK. */
+static void ( * volatile gim_console_cb )( int ) = NULL;
+static volatile LONG gim_console_done = 0;
+
+static BOOL WINAPI gim_console_handler( DWORD event ) {
+	if ( event != CTRL_CLOSE_EVENT && event != CTRL_LOGOFF_EVENT && event != CTRL_SHUTDOWN_EVENT )
+		return FALSE;
+	void ( * cb )( int ) = gim_console_cb;
+	if ( cb == NULL )
+		return FALSE;
+	cb( SIGTERM );
+	for ( int i = 0 ; i < 400 && gim_console_done == 0 ; i++ )
+		Sleep( 10 );
+	return TRUE;
+}
+
+extern "C" void gim_console_hook( void ( * on_close )( int ) ) {
+	if ( on_close != NULL && gim_console_cb == NULL )
+		SetConsoleCtrlHandler( gim_console_handler , TRUE );
+	if ( on_close == NULL && gim_console_cb != NULL )
+		SetConsoleCtrlHandler( gim_console_handler , FALSE );
+	if ( on_close != NULL )		/* not on removal: the waiting handler must still see finished() */
+		gim_console_done = 0;
+	gim_console_cb = on_close;
+}
+
+extern "C" void gim_console_finished( void ) {
+	InterlockedExchange( &gim_console_done , 1 );
+}
+
+/* Wake up event of gim_signal_obj::auto_dispatch(): set by the signal handler, waited by the dispatch thread. */
+static HANDLE gim_wake_event = NULL;
+
+extern "C" int gim_wake_open( void ) {
+	if ( gim_wake_event == NULL )
+		gim_wake_event = CreateEventA( NULL , FALSE , FALSE , NULL );
+	return gim_wake_event != NULL;
+}
+
+extern "C" void gim_wake_post( void ) {
+	if ( gim_wake_event != NULL )
+		SetEvent( gim_wake_event );
+}
+
+extern "C" void gim_wake_wait( void ) {
+	WaitForSingleObject( gim_wake_event , INFINITE );
+}
+
 static const DWORD gim_main_thread_id = GetCurrentThreadId();
 
 extern "C" int gim_is_main_thread( void ) {

@@ -72,4 +72,55 @@
 	*/
 	void	gim_fatal_test( void );
 
+	/*! Function called by gim_signal_obj::dispatch() for a signal. */
+	typedef void ( * gim_signal_fn )( int sig , void * data );
+
+	/*! Signals are numbered below this value. */
+	#define GIM_SIGNAL_MAX	64
+
+	/*!	@class	gim_signal_obj
+		@brief	Orderly handling of the signals. Object: gim->signals.
+
+		The signal handler does only one thing: it raises a flag. Nothing else runs inside the signal.
+		- trap_stop(): Ctrl+C, termination (and Ctrl+Break on Windows, SIGHUP elsewhere) become a request to stop: the program
+		  looks at stop_requested() and closes in order. A second signal of the same kind ends the program, so a program
+		  that does not answer can still be stopped. On Windows also the close of the console, the logoff and the shutdown
+		  set the request: call finished() when the cleanup is done (the system waits a few seconds, then ends the process).
+		- trap(): your function for a signal. It is called by dispatch(), from the thread that calls it, not from the signal.
+		The crashes (SIGSEGV, SIGABRT, SIGFPE, SIGILL) cannot be deferred: trap() refuses them, they stay with Gim's
+		default (gim.conf, system::sig_trap).
+
+		@warning	The signals are of the process: use one object, gim->signals.
+		@warning	release() (also called by the destructor) puts back the handlers found before.
+	*/
+	class gim_signal_obj {
+		public:
+			gim_signal_obj( void );
+			~gim_signal_obj();
+			/*! Turns the termination signals into a stop request. @return __GIM_OK or __GIM_NOT_OK */
+			_gim_flag	trap_stop( void );
+			/*! Registers @a fn for @a sig. @return __GIM_NOT_OK for a crash signal, a NULL function or a signal that cannot be caught */
+			_gim_flag	trap( int sig , gim_signal_fn fn , void * data = NULL );
+			/*! @return __GIM_YES after a stop signal */
+			_gim_flag	stop_requested( void );
+			/*! @return the last signal received, 0 if none */
+			int			last( void );
+			/*! Calls the registered functions of the signals received since the previous call (one call per signal received).
+				@return how many calls were made */
+			int			dispatch( void );
+			/*!	With __GIM_YES a thread of Gim sleeps until a signal arrives and then calls the registered functions at once:
+				no dispatch() needed (while it runs, dispatch() does nothing). With __GIM_NO the thread is stopped.
+				Allowed only if gim.conf has system::sig_auto_dispatch = ON (default OFF) and thread::gim_signal is not NO:
+				the configuration gives the permission, only the code starts it.
+				@warning	The functions then run in another thread: protect the shared data. Do not use it if they touch a GUI.
+				@return		__GIM_OK, or __GIM_NOT_OK if not allowed */
+			_gim_flag	auto_dispatch( _gim_flag on );
+			/*! Tells that the cleanup after a stop request is done (needed only for the close of a Windows console). */
+			void		finished( void );
+			/*! Forgets the signals received and the stop request. */
+			void		clear( void );
+			/*! Puts back the handlers that were installed before this object. */
+			void		release( void );
+	};
+
 #endif // _GIM_SIGNAL_H_

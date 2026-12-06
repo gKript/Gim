@@ -103,6 +103,16 @@ struct gim_memory_id memory_id_command [] = {
 };
 	
 
+/* the file name without the directories of the machine that compiled */
+static const char * gim_where_file( const char * path ) {
+	const char * base = path;
+	for ( const char * p = path ; p != NULL && *p != '\0' ; p++ )
+		if ( *p == '/' || *p == '\\' )
+			base = p + 1;
+	return base;
+}
+
+
 void	gim_memory_obj::up		( void ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
 	if ( startlist == NULL ) {
@@ -111,6 +121,8 @@ void	gim_memory_obj::up		( void ) {
 		L_init->data 	= NULL;
 		L_init->next	= NULL;
 		L_init->caller	= 0xffff0000;
+		L_init->file	= NULL;
+		L_init->line	= 0;
 		startlist		= L_init;
 		currentlist		= startlist;
 		endlist			= startlist;
@@ -136,7 +148,7 @@ void	gim_memory_obj::down( void ) {
 }
 
 
-void *	gim_memory_obj::Duplicate( void * to_dup ) {
+void *	gim_memory_obj::Duplicate( void * to_dup , gim_where where ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
 	void *	duplicated;
 	_gim_flag	found = __GIM_NO;
@@ -149,7 +161,7 @@ void *	gim_memory_obj::Duplicate( void * to_dup ) {
 		for ( currentlist = startlist ; currentlist != NULL ; currentlist = currentlist->next ) {
 			if ( ( _gim_address ) to_dup == ( _gim_address )currentlist->data ) {
 				found = __GIM_YES;
-				duplicated = Alloc( currentlist->size , currentlist->caller );
+				duplicated = Alloc( currentlist->size , currentlist->caller , where );
 				return duplicated;
 			}
 			else
@@ -204,7 +216,7 @@ void *	gim_memory_obj::Relloc( void * pntr , size_t size , char * id ) {
 }
 
 
-void * 	gim_memory_obj::Alloc	( size_t size , _gim_Uint32 id , _gim_flag hidden ) {
+void * 	gim_memory_obj::Alloc	( size_t size , _gim_Uint32 id , _gim_flag hidden  , gim_where where ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
 	if ( virt_mem == __GIM_OFF ) {
 		if ( gim_interface != NULL )
@@ -245,6 +257,8 @@ void * 	gim_memory_obj::Alloc	( size_t size , _gim_Uint32 id , _gim_flag hidden 
 	tmplist->caller = caller;
 	tmplist->hide = hidden;
 	tmplist->lock = this->lock;
+	tmplist->file = where.file;
+	tmplist->line = where.line;
 	endlist->next = tmplist;
 	endlist = tmplist;
 	endlist->next = NULL;
@@ -261,20 +275,20 @@ void * 	gim_memory_obj::Alloc	( size_t size , _gim_Uint32 id , _gim_flag hidden 
 }
 
 
-void * 	gim_memory_obj::Alloc_unlocked	( size_t size ) {
+void * 	gim_memory_obj::Alloc_unlocked	( size_t size , gim_where where ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
 	void * tmp;
-	tmp = Alloc( size );
+	tmp = Alloc( size , where );
 	if ( Get_lock_status( tmp ) == __GIM_MEM_LOCK ) 
 		Unlock( tmp );
 	return tmp;
 }
 
 
-void * 	gim_memory_obj::Alloc_locked	( size_t size ) {
+void * 	gim_memory_obj::Alloc_locked	( size_t size , gim_where where ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
 	void * tmp;
-	tmp = Alloc( size );
+	tmp = Alloc( size , where );
 	if ( Get_lock_status( tmp ) == __GIM_MEM_UNLOCK ) 
 		Lock( tmp );
 	return tmp;
@@ -282,16 +296,16 @@ void * 	gim_memory_obj::Alloc_locked	( size_t size ) {
 
 
 
-void * 	gim_memory_obj::Alloc	( size_t size , _gim_Uint32 code ) {
+void * 	gim_memory_obj::Alloc	( size_t size , _gim_Uint32 code , gim_where where ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
 	if ( code != __GIM_MEM_OTHER ) {
 		caller = code;
 	}
-	return Alloc( size , code , __GIM_NOT_HIDE );
+	return Alloc( size , code , __GIM_NOT_HIDE , where );
 }
 
 
-void * 	gim_memory_obj::Alloc	( size_t size , char * id ) {
+void * 	gim_memory_obj::Alloc	( size_t size , char * id , gim_where where ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
 	_gim_Uint32	code;
 	code = id_to_code( id );
@@ -302,13 +316,13 @@ void * 	gim_memory_obj::Alloc	( size_t size , char * id ) {
 		gim_error->Set( GIM_ERROR_WARNING , "gim_memory_obj::Alloc" , "%s : code not found" , id );
 		caller = id_to_code( "__ID_COMMAND_ERROR" );
 	}
-	return Alloc( size , code , __GIM_NOT_HIDE );
+	return Alloc( size , code , __GIM_NOT_HIDE , where );
 }
 
 
-void * 	gim_memory_obj::Alloc	( size_t size ) {
+void * 	gim_memory_obj::Alloc	( size_t size , gim_where where ) {
 	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
-	return Alloc( size , __GIM_MEM_OTHER , __GIM_NOT_HIDE );
+	return Alloc( size , __GIM_MEM_OTHER , __GIM_NOT_HIDE , where );
 }
 
 
@@ -395,7 +409,7 @@ _gim_Uint32	gim_memory_obj::release_memory_list( void ) {
 		if ( currentlist->data != NULL ) {
 			switch (currentlist->caller) {
 				case __GIM_MEM_OTHER : {
-					gim_error->Set( GIM_ERROR_WARNING , "gim_memory_obj::release_memory_list" , "Free      [%s] index[%p] __GIM_MEM_OTHER" , metric_converter( currentlist->size ) , currentlist->data );
+					gim_error->Set( GIM_ERROR_WARNING , "gim_memory_obj::release_memory_list" , "Free      [%s] index[%p] __GIM_MEM_OTHER from %s:%d" , metric_converter( currentlist->size ) , currentlist->data , gim_where_file( currentlist->file ) , currentlist->line );
 					total_size += currentlist->size;
 					not_empty++;
 					free( currentlist->data );
@@ -669,25 +683,348 @@ _gim_flag	gim_memory_obj::Get_lock_status( void * to_check ) {
 
 
 
-gim_memory_page_obj::gim_memory_page_obj( size_t page_size ) {
-	gim_error->Set( GIM_ERROR_MESSAGE , "gim_memory_page_obj::gim_memory_page_obj", "Allocating a new Memory page" );
-	page			= (_gim_buffer)gim_memory->Alloc( page_size , __GIM_MEM_PAGE_ADD , __GIM_HIDE );
-	internal_page	= (_gim_buffer)gim_memory->Alloc( page_size , __GIM_MEM_PAGE_ADD , __GIM_HIDE );
-	if ( ( page == NULL ) || ( internal_page == NULL ) )
-		gim_error->Set( GIM_ERROR_FATAL , "gim_memory_page_obj::gim_memory_page_obj", "Failed during the allocation of a new Page");
-	else {
-		lstart = NULL;
-		lcurrent = NULL;
-		gim_error->Set( GIM_ERROR_MESSAGE , "gim_memory_page_obj::gim_memory_page_obj", "Allocation done!!!" );
+/* Layout. A page is one block of gim_memory: [page_head][block][block]...; a small block is [blk_head][data]; a big block is
+   [large_head][blk_head][data]. Every header is a multiple of 16 bytes, so the data keeps the alignment of gim_memory. */
+/* Standard library used on purpose: std::lock_guard on gim_global_lock(), the same lock that gim_memory_obj uses here. */
+#define GIM_PAGE_GRAIN		16
+#define GIM_PAGE_MAGIC_LIVE	0x50A6E5EDu
+#define GIM_PAGE_MAGIC_FREE	0xF4EEF4EEu
+
+struct gim_memory_page_obj::page_head {
+	page_head *	next;
+	size_t		size;		/* bytes of the whole page, header included */
+	size_t		used;		/* bytes already cut from the page (the header is counted) */
+	size_t		live;		/* blocks of this page that are alive */
+};
+
+struct alignas( 16 ) gim_memory_page_obj::blk_head {
+	page_head *		page;	/* NULL for a big block */
+	_gim_Uint32		cls;	/* class of a small block, 0 for a big one */
+	_gim_Uint32		magic;	/* GIM_PAGE_MAGIC_LIVE or GIM_PAGE_MAGIC_FREE */
+	const char *	file;	/* source line of the Alloc() */
+	int				line;
+	_gim_Uint32		size;	/* bytes asked (small blocks; a big one keeps it in large_head) */
+};
+
+struct alignas( 16 ) gim_memory_page_obj::large_head {
+	large_head *	prev;
+	large_head *	next;
+	size_t			size;
+};
+
+static size_t gim_page_head_size( size_t head ) {
+	return ( head + GIM_PAGE_GRAIN - 1 ) / GIM_PAGE_GRAIN * GIM_PAGE_GRAIN;
+}
+
+
+gim_memory_page_obj::gim_memory_page_obj( size_t page_size_in , size_t small_max_in ) {
+	/* the sizes come from the [memory] section of gim.conf when the caller does not give them */
+	if ( page_size_in == 0 ) {
+		page_size_in = GIM_PAGE_DEFAULT_SIZE;
+		if ( gim_conf != NULL && gim_conf->ExistKey( "memory" , "page_size_kb" ) != __GIM_NOT_EXIST ) {
+			int kb = gim_conf->GetKeyINT( "memory" , "page_size_kb" );
+			if ( kb > 0 )
+				page_size_in = (size_t)kb * 1024;
+		}
 	}
+	if ( small_max_in == 0 ) {
+		small_max_in = GIM_PAGE_SMALL_MAX;
+		if ( gim_conf != NULL && gim_conf->ExistKey( "memory" , "page_small_max" ) != __GIM_NOT_EXIST ) {
+			int bytes = gim_conf->GetKeyINT( "memory" , "page_small_max" );
+			if ( bytes > 0 )
+				small_max_in = (size_t)bytes;
+		}
+	}
+	if ( page_size_in < MIN_PAGE_SIZE ) {
+		gim_error->Set( GIM_ERROR_WARNING , "gim_memory_page_obj::gim_memory_page_obj" , "Page size %zu is under the minimum: raised to %zu" , page_size_in , (size_t)MIN_PAGE_SIZE );
+		page_size_in = MIN_PAGE_SIZE;
+	}
+	small_max_in = ( small_max_in + GIM_PAGE_GRAIN - 1 ) / GIM_PAGE_GRAIN * GIM_PAGE_GRAIN;
+	if ( small_max_in > page_size_in / 4 )
+		small_max_in = page_size_in / 4 / GIM_PAGE_GRAIN * GIM_PAGE_GRAIN;
+	page_size	= page_size_in;
+	small_max	= small_max_in;
+	nclasses	= small_max / GIM_PAGE_GRAIN;
+	pstart		= NULL;
+	pcur		= NULL;
+	lstart		= NULL;
+	n_pages		= 0;
+	n_empty		= 0;
+	n_live		= 0;
+	n_bytes		= 0;
+	leak_report	= __GIM_NO;
+	freelist	=(void **)gim_memory->Alloc( ( nclasses + 1 ) * sizeof( void * ) , __GIM_MEM_PAGE_ADD , __GIM_HIDE );
+	if ( freelist == NULL ) {
+		gim_error->Set( GIM_ERROR_FATAL , "gim_memory_page_obj::gim_memory_page_obj" , "Failed during the allocation of the free lists" );
+		return;
+	}
+	add_page();
+	gim_error->Set( GIM_ERROR_MESSAGE , "gim_memory_page_obj::gim_memory_page_obj" , "Memory page pool ready: page %zu bytes, small blocks up to %zu bytes" , page_size , small_max );
 }
 
 
 gim_memory_page_obj::~gim_memory_page_obj() {
-//	destroy_list();
-	gim_memory->Free( page );
-	gim_error->Set( GIM_ERROR_MESSAGE , "gim_memory_page_obj::~gim_memory_page_obj", "Memory page deallocated" );
-	gim_memory->Free( internal_page );
-	gim_error->Set( GIM_ERROR_MESSAGE , "gim_memory_page_obj::~gim_memory_page_obj", "Internal memory page deallocated" );
+	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	if ( n_live != 0 )
+		gim_error->Set( GIM_ERROR_WARNING , "gim_memory_page_obj::~gim_memory_page_obj" , "%zu blocks were still alive: released with the pool" , n_live );
+	release_all();
+	if ( freelist != NULL )
+		gim_memory->Free( freelist );
+	freelist = NULL;
+}
+
+
+gim_memory_page_obj::page_head * gim_memory_page_obj::add_page( void ) {
+	page_head * pg = (page_head *)gim_memory->Alloc( page_size , __GIM_MEM_PAGE_ADD , __GIM_HIDE );
+	if ( pg == NULL ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_memory_page_obj::add_page" , "Failed during the allocation of a new page" );
+		return NULL;
+	}
+	pg->next	= NULL;
+	pg->size	= page_size;
+	pg->used	= gim_page_head_size( sizeof( page_head ) );
+	pg->live	= 0;
+	if ( pcur != NULL )
+		pcur->next = pg;
+	else
+		pstart = pg;
+	pcur = pg;
+	n_pages++;
+	n_empty++;
+	return pg;
+}
+
+
+void gim_memory_page_obj::release_page( page_head * pg ) {
+	/* the free blocks of this page are in the lists: take them out before the page goes away */
+	for ( size_t c = 1 ; c <= nclasses ; c++ ) {
+		void ** link = &freelist[ c ];
+		while ( *link != NULL ) {
+			char * node = (char *)*link;
+			if ( node >= (char *)pg && node < (char *)pg + pg->size )
+				*link = *(void **)node;
+			else
+				link = (void **)node;
+		}
+	}
+	page_head * before = NULL;
+	for ( page_head * p = pstart ; p != NULL ; before = p , p = p->next ) {
+		if ( p == pg ) {
+			if ( before != NULL )
+				before->next = p->next;
+			else
+				pstart = p->next;
+			if ( pcur == p )
+				pcur = before;
+			break;
+		}
+	}
+	n_pages--;
+	n_empty--;
+	gim_memory->Free( pg );
+}
+
+
+size_t gim_memory_page_obj::report_live( void ) {
+	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	size_t found = 0;
+	if ( n_live == 0 )
+		return 0;
+	/* the blocks of a page are cut one after the other: the class of each one gives the position of the next */
+	for ( page_head * pg = pstart ; pg != NULL ; pg = pg->next ) {
+		size_t off = gim_page_head_size( sizeof( page_head ) );
+		while ( off < pg->used ) {
+			blk_head * blk = (blk_head *)( (char *)pg + off );
+			size_t bytes = (size_t)blk->cls * GIM_PAGE_GRAIN;
+			if ( blk->magic == GIM_PAGE_MAGIC_LIVE ) {
+				gim_error->Set( GIM_ERROR_WARNING , "gim_memory_page_obj::report_live" , "Still alive [%zu byte] index[%p] from %s:%d" , (size_t)blk->size , (void *)( blk + 1 ) , gim_where_file( blk->file ) , blk->line );
+				found++;
+			}
+			off += sizeof( blk_head ) + bytes;
+		}
+	}
+	for ( large_head * lh = lstart ; lh != NULL ; lh = lh->next ) {
+		blk_head * blk = (blk_head *)( lh + 1 );
+		gim_error->Set( GIM_ERROR_WARNING , "gim_memory_page_obj::report_live" , "Still alive [%zu byte] index[%p] from %s:%d" , lh->size , (void *)( blk + 1 ) , gim_where_file( blk->file ) , blk->line );
+		found++;
+	}
+	return found;
+}
+
+
+void gim_memory_page_obj::release_all( void ) {
+	if ( leak_report == __GIM_YES )
+		report_live();
+	page_head * pg = pstart;
+	while ( pg != NULL ) {
+		page_head * next = pg->next;
+		gim_memory->Free( pg );
+		pg = next;
+	}
+	large_head * lh = lstart;
+	while ( lh != NULL ) {
+		large_head * next = lh->next;
+		gim_memory->Free( lh );
+		lh = next;
+	}
+	pstart = NULL;
+	pcur = NULL;
+	lstart = NULL;
+	n_pages = 0;
+	n_empty = 0;
+	n_live = 0;
+	n_bytes = 0;
+	if ( freelist != NULL )
+		memset( freelist , 0 , ( nclasses + 1 ) * sizeof( void * ) );
+}
+
+
+void gim_memory_page_obj::Reset( void ) {
+	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	release_all();
+	add_page();
+}
+
+
+void * gim_memory_page_obj::alloc_large( size_t size , gim_where where ) {
+	char * raw = (char *)gim_memory->Alloc( sizeof( large_head ) + sizeof( blk_head ) + size , __GIM_MEM_PAGE_ADD , __GIM_HIDE );
+	if ( raw == NULL )
+		return NULL;
+	large_head * lh = (large_head *)raw;
+	lh->prev = NULL;
+	lh->next = lstart;
+	lh->size = size;
+	if ( lstart != NULL )
+		lstart->prev = lh;
+	lstart = lh;
+	blk_head * blk = (blk_head *)( lh + 1 );
+	blk->page	= NULL;
+	blk->cls	= 0;
+	blk->magic	= GIM_PAGE_MAGIC_LIVE;
+	blk->file	= where.file;
+	blk->line	= where.line;
+	n_live++;
+	n_bytes += size;
+	return blk + 1;
+}
+
+
+_gim_flag gim_memory_page_obj::free_large( blk_head * blk ) {
+	large_head * lh = (large_head *)blk - 1;
+	if ( lh->prev != NULL )
+		lh->prev->next = lh->next;
+	else
+		lstart = lh->next;
+	if ( lh->next != NULL )
+		lh->next->prev = lh->prev;
+	blk->magic = GIM_PAGE_MAGIC_FREE;
+	n_live--;
+	n_bytes -= lh->size;
+	return gim_memory->Free( lh );
+}
+
+
+void * gim_memory_page_obj::Alloc( size_t size , gim_where where ) {
+	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	if ( freelist == NULL )
+		return NULL;
+	if ( size == 0 ) {
+		gim_error->Set( GIM_ERROR_WARNING , "gim_memory_page_obj::Alloc" , "A block of size 0 was requested" );
+		return NULL;
+	}
+	if ( size > small_max )
+		return alloc_large( size , where );
+
+	size_t cls = ( size + GIM_PAGE_GRAIN - 1 ) / GIM_PAGE_GRAIN;
+	size_t bytes = cls * GIM_PAGE_GRAIN;
+	void * node = freelist[ cls ];
+	if ( node != NULL ) {
+		/* a block that came back: it is not clean */
+		blk_head * blk = (blk_head *)node - 1;
+		freelist[ cls ] = *(void **)node;
+		if ( blk->page->live == 0 )
+			n_empty--;
+		blk->page->live++;
+		blk->magic = GIM_PAGE_MAGIC_LIVE;
+		memset( node , 0 , bytes );
+		blk->file = where.file;
+		blk->line = where.line;
+		blk->size = (_gim_Uint32)size;
+		n_live++;
+		n_bytes += bytes;
+		return node;
+	}
+	/* a new block, cut from the last page (the page is zero there) */
+	size_t total = sizeof( blk_head ) + bytes;
+	if ( pcur == NULL || pcur->used + total > pcur->size ) {
+		if ( add_page() == NULL )
+			return NULL;
+	}
+	blk_head * blk = (blk_head *)( (char *)pcur + pcur->used );
+	pcur->used += total;
+	if ( pcur->live == 0 )
+		n_empty--;
+	pcur->live++;
+	blk->page	= pcur;
+	blk->cls	= (_gim_Uint32)cls;
+	blk->magic	= GIM_PAGE_MAGIC_LIVE;
+	blk->file	= where.file;
+	blk->line	= where.line;
+	blk->size	= (_gim_Uint32)size;
+	n_live++;
+	n_bytes += bytes;
+	return blk + 1;
+}
+
+
+_gim_flag gim_memory_page_obj::Free( void * to_free ) {
+	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	if ( to_free == NULL ) {
+		gim_error->Set( GIM_ERROR_WARNING , "gim_memory_page_obj::Free" , "Is not possible to free a NULL pointer" );
+		return __GIM_NOT_OK;
+	}
+	blk_head * blk = (blk_head *)to_free - 1;
+	if ( blk->magic != GIM_PAGE_MAGIC_LIVE ) {
+		gim_error->Set( GIM_ERROR_CRITICAL , "gim_memory_page_obj::Free" , "Not a live block of the pool (double Free or foreign pointer) : index[%p]" , to_free );
+		return __GIM_NOT_OK;
+	}
+	if ( blk->page == NULL )
+		return free_large( blk );
+
+	page_head * pg = blk->page;
+	blk->magic = GIM_PAGE_MAGIC_FREE;
+	*(void **)to_free = freelist[ blk->cls ];
+	freelist[ blk->cls ] = to_free;
+	n_live--;
+	n_bytes -= (size_t)blk->cls * GIM_PAGE_GRAIN;
+	pg->live--;
+	/* a page with no live block is given back, but one empty page is always kept as a spare */
+	if ( pg->live == 0 ) {
+		n_empty++;
+		if ( n_empty > 1 )
+			release_page( pg );
+	}
+	return __GIM_OK;
+}
+
+
+size_t gim_memory_page_obj::pages( void ) {
+	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	return n_pages;
+}
+
+size_t gim_memory_page_obj::capacity( void ) {
+	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	return n_pages * page_size;
+}
+
+size_t gim_memory_page_obj::live_blocks( void ) {
+	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	return n_live;
+}
+
+size_t gim_memory_page_obj::live_bytes( void ) {
+	std::lock_guard<std::recursive_mutex> gim_guard_( gim_global_lock() );
+	return n_bytes;
 }
 	

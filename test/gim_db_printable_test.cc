@@ -7,7 +7,7 @@
 //  INSERT lines and deleted leaves no allocation alive (the INSERT used to lose the record and its values).
 //  Run it in a scratch folder: it writes its GDBS scripts there.
 //  Build (from the Gim folder, with the library built by gkmake):
-//    g++ -std=c++14 -I build-proxima/stage/gim test/gim_db_printable_test.cc test/gim_alloc_count.cc build-proxima/libgim.a -lpthread -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup,--wrap=_Znwy,--wrap=_Znay,--wrap=_ZdlPv,--wrap=_ZdaPv,--wrap=_ZdlPvy,--wrap=_ZdaPvy -o gim_db_printable_test.exe
+//    g++ -std=c++14 -I build-proxima/stage/gim test/gim_db_printable_test.cc test/gim_alloc_count.cc build-proxima/libgim.a -lpthread -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup -o gim_db_printable_test.exe
 //
 /* Standard library used on purpose: this is a test program that checks the library from outside. It writes the GDBS
    scripts with fopen, and the allocations are counted in gim_alloc_count.cc. The database is the library class under test. */

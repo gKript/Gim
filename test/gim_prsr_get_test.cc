@@ -3,10 +3,10 @@
 //
 //  The Get* functions of gim_prsr_obj (the key/value parser of a .conf file): the values are right, and many calls of
 //  every Get* on the same parsed file leave no allocation alive (the Get* used to strdup the names and never free
-//  them). The allocations are counted by gim_alloc_count.cc, which the linker puts in front of malloc, strdup and new.
+//  them). The allocations are counted by gim_alloc_count.cc, which the linker puts in front of malloc, calloc, realloc, free and strdup (new and delete go through them).
 //  Run it in a scratch folder: it writes gim_prsr_get_test.conf there.
 //  Build (from the Gim folder, with the library built by gkmake):
-//    g++ -std=c++14 -I build-proxima/stage/gim test/gim_prsr_get_test.cc test/gim_prsr_get_mem.cc test/gim_alloc_count.cc build-proxima/libgim.a -lpthread -lpsapi -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup,--wrap=_Znwy,--wrap=_Znay,--wrap=_ZdlPv,--wrap=_ZdaPv,--wrap=_ZdlPvy,--wrap=_ZdaPvy -o gim_prsr_get_test.exe
+//    g++ -std=c++14 -I build-proxima/stage/gim test/gim_prsr_get_test.cc test/gim_prsr_get_mem.cc test/gim_alloc_count.cc build-proxima/libgim.a -lpthread -lpsapi -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup -o gim_prsr_get_test.exe
 //
 /* Standard library used on purpose: this is a test program that checks the library from outside. It writes the
    file with the library, it counts the allocations in gim_alloc_count.cc and it prints the memory of the process

@@ -225,7 +225,11 @@ gim_memory:
 - [ ] `Free()`: il rifiuto dei blocchi LOCKED vale solo se `caller == __GIM_MEM_OTHER`. Il comportamento dichiarato (un bloccato non si libera) non corrisponde.
 - [ ] Costruttore `gim_memory_obj()`: inizializza solo le liste. `lock`, `virt_mem`, `Alloc_limit`, `Limit`, `max_allocation`, `allocated`, `caller` restano indefiniti fino a `up()`/configurazione.
 - [ ] `Memory_update()`: `if ( ( Limit >= 0 ) && ( Limit <= 100 ) )` non ha parentesi: il log "Allocation limit setted" esce sempre, anche con un limite fuori range. `mem_alloc_limit` accetta `_gim_Uint8` (fino a 255) senza rifiutare i valori sopra 100.
-- [ ] `gim_memory_page_obj`: `Alloc()`, `Free()` e `release_memory_list()` sono dichiarati ma non definiti in `src/`: una chiamata non linka. `lstart`/`lcurrent` mai liberati. Decidere se implementarlo o toglierlo.
+- [x] `gim_memory_page_obj` implementato (2026-12-06): page prese da `gim_memory`, blocchi piccoli riusati per classi di 16 byte, una page vuota di scorta, `Reset()` e distruttore liberano tutto. Chiavi `[memory] page_size_kb` e `page_small_max`. Test `test/gim_memory_page_test.cc`, tempi in `test/gim_memory_bench.cc`.
+- [ ] `gim_memory_page_obj`: collegarlo a `gim_memory` (`Attach`/`Detach`, page corrente per thread) e decidere i criteri di restituzione delle page.
+- [ ] `gim_memory_page_obj`: misurare il rilascio delle page con circa un milione di blocchi (la scansione delle liste libere non è a tempo costante).
+- [ ] `gim_directory_obj` crea e distrugge una page che non usa: toglierla o usarla.
+- [ ] `gim_memory_obj::Free()` cerca il blocco scorrendo la lista: circa 30 us con 20000 blocchi liberati in ordine inverso.
 - [ ] `memory_id_cnc`: dichiarato `extern` in `gim_memory.h`, non definito in `src/`.
 - [ ] Identificatori dei codici: `__GIM_MEM_FOBJ_LOAD_GCH` (0xff000020) nell'header e `__GIM_MEM_FOBJ_OPEN_GCH` (0xff000020) nella tabella; `0xff000038` (`__GIM_MEM_DB_RECORD`) manca nella tabella, quindi nel log esce come `__GIM_MEM_UNKNOWN`; `0xff000037` usato sia da `__GIM_MEM_GIMSTAT_BUF` sia nella tabella. `__GIM_LIST_ITEM` e' in tabella due volte (0xff000033 e 0xff000051).
 - [ ] `release_memory_list()`: i nodi con `data == NULL` (diversi dalla sentinella) non vengono liberati.
@@ -252,9 +256,9 @@ Letti nel sorgente (`src/gim_file.cc`, `include/gim_file.h`), NON corretti e NON
 
 Memoria (gravi):
 - [~] `gim_file_manager_obj::close( const char * name )`: `del_item( item )` libera `item->hand` e `item`; poi `gim_memory->Free( tmp )` libera di nuovo lo stesso handle. Il blocco puo' essere riusato e la seconda Free ne libera un altro. Test: aprire per nome, chiudere per nome, controllare `gim_memory` nel log. Corretto 2026-11-27 in `src/gim_file.cc`, NON compilato: da provare su Proxima.
-- [~] `gim_file_obj::unload()`: non azzera `handler->loadp`. Dopo `unload()` un `load()` restituisce il buffer liberato (use after free), e `close()` dopo `unload()` lo libera di nuovo. Anche `gim_ascii_buffer.cc` (righe 360, 367) chiama `Ftl.unload()`. Correzione: azzerare `loadp` in `unload()`. Corretto 2026-11-27 in `src/gim_file.cc`, NON compilato: da provare su Proxima.
-- [~] `gim_file_obj::type()`: legge `this->fname`, che non viene mai assegnato (ne' nel costruttore ne' altrove): puntatore non inizializzato. Corretto 2026-11-27 in `src/gim_file.cc`, NON compilato: da provare su Proxima.
-- [~] `gim_file_manager_obj::flush()`: `tmp = item( hand->name )` e poi `tmp->mode` senza controllo NULL: un handle non in lista fa crashare il programma. Corretto 2026-11-27 in `src/gim_file.cc`, NON compilato: da provare su Proxima.
+- [x] `gim_file_obj::unload()`: non azzera `handler->loadp`. Dopo `unload()` un `load()` restituisce il buffer liberato (use after free), e `close()` dopo `unload()` lo libera di nuovo. Anche `gim_ascii_buffer.cc` (righe 360, 367) chiama `Ftl.unload()`. Correzione: azzerare `loadp` in `unload()`. Corretto 2026-11-27; PROVATO su Ancarlo 2026-12-06 (`test/gim_file_load_test.cc`: unload, unload, load, close).
+- [x] `gim_file_obj::type()`: legge `this->fname`, che non viene mai assegnato (ne' nel costruttore ne' altrove): puntatore non inizializzato. Corretto 2026-11-27; PROVATO su Ancarlo 2026-12-06 (file con contenuto → `__GIM_REGULAR_FILE`, file vuoto → `__GIM_EMPTY_FILE`). Le directory non sono provate.
+- [x] `gim_file_manager_obj::flush()`: `tmp = item( hand->name )` e poi `tmp->mode` senza controllo NULL: un handle non in lista fa crashare il programma. Corretto 2026-11-27; 2026-12-06: anche `hand == NULL` ora è rifiutato (prima segfault). PROVATO su Ancarlo (buffer NULL e handler NULL rifiutati).
 
 Apertura (gravi):
 - [~] `open_fd()`: `__GIM_WRITE` e `__GIM_APPEND` senza `O_CREAT`: un file nuovo non viene creato, e `open()` non segnala l'errore. Corretto 2026-11-27 in `src/gim_file.cc`, NON compilato: da provare su Proxima.
@@ -267,7 +271,7 @@ Gestione della lista:
 - [ ] `release_item_list()`: `currentlist->hand->size` e `hand->name` sono letti prima del controllo `hand != NULL`; `%d` con `_gim_Uint32` nel `sprintf`.
 
 Oggetti (`gim_file_obj`):
-- [ ] `name( void )`, `size()`, `load()`, `flush()`, `fp()`, `fd()`, `fm()`, `close()`: dereferenziano `handler` senza controllo: con apertura fallita (costruttore con errore) crashano. `close()` in particolare chiama `gim_file_manager->close( NULL )`.
+- [x] `name( void )`, `size()`, `load()`, `flush()`, `fp()`, `fd()`, `fm()`, `close()`: dereferenziano `handler` senza controllo: con apertura fallita (costruttore con errore) crashano. `close()` in particolare chiama `gim_file_manager->close( NULL )`. 2026-12-06: `close()` azzera `handler` e rifiuta la seconda chiusura; tutti gli accessori controllano `handler == NULL` (anche `size`, `type`, `put`, `unload`, `buffer`). PROVATO dopo la chiusura (`test/gim_file_load_test.cc`). NON provato: il caso di apertura fallita nel costruttore.
 - [ ] `name( const char * )`: dichiarato in `gim_file.h`, non definito in `src/`.
 - [ ] `get_stat()`: restituisce sempre NULL (dichiarato "todo" nel header).
 - [ ] `put()`: scrive `"%s\n"` con il metodo bufferizzato, senza newline con il metodo non bufferizzato. Il comportamento e' diverso tra i due metodi.
@@ -297,7 +301,7 @@ Letti nel sorgente (`src/gim_list.cc`, `include/gim_list.h`). Non corretti (ness
 
 ## gim_checksum: documentata e rivista (2026-11-27), NON compilata
 - [~] Aggiunti `md5_buf()`, `sha1_buf()`, `sha256_buf()`, `sha512_buf()` e le versioni `*_file_buf()`: scrivono nel buffer del chiamante, e sono thread-safe. Le funzioni con risultato statico restano invariate, con la nota "NOT thread-safe".
-- [~] `gim_gkfp_file_data.cc` migrato ai `md5_buf()` (con buffer per ogni chiamata, perché usa i thread): NON compilato, da provare con gkfp su un altro PC.
+- [x] `gim_gkfp_file_data.cc` migrato ai `md5_buf()` (con buffer per ogni chiamata, perché usa i thread). PROVATO su Ancarlo 2026-12-06: pacchetti cifrati con `[thread] gim_gkfp` YES e NO, estratti con 16 file uguali all'originale (SHA-256). Su un altro PC non ancora provato.
 - [ ] Ancora sulle funzioni con buffer statico (`md5`, `sha1`, `sha256`, `sha512`): `gim.cc`, `gim_db.cc`, `gim_gkp_header.cc`, `gim_gkfp_header.cc`, `gim_gkp_file_data.cc` (gkp, non threaded), `gim_gkp_password.cc`, `gim_private_key.cc`, `gim_gkfp_file_list.cc`. Si migrano quando si tocca quel file.
 - [x] `chsum()` e `chsum8()` rimosse: nessun chiamante nel repository (solo copie nei build stage, che si rigenerano).
 - [x] `chsum()` (aritmetica con `int` e overflow): tolto insieme alla funzione.
@@ -332,25 +336,26 @@ Piano completo in `SYNC/CRITTOGRAFIA_PIANO.md`. Nulla di nuovo è scritto ancora
 Letti nel sorgente (`src/gim_getopt.cc`, `include/gim_getopt.h`). Non corretti, non compilati. Ogni correzione va con il suo test.
 - [ ] `setopt()`: `strcpy( options , useropt )` in un buffer di 64 caratteri, senza controllo: una lista piu' lunga scrive oltre il buffer. Correzione: `strncpy` con controllo, o buffer dimensionato, e errore se troppo lunga.
 - [ ] `options` non inizializzato: `scanopt( argc , argv )` senza `setopt()` usa un buffer indefinito.
-- [ ] `scanopt()` accoda: una seconda chiamata sullo stesso oggetto non svuota `optlist`/`errlist`. `optind` (globale) non viene riportato a 1 dalla classe: una seconda scansione di `argv` non trova nulla (o trova altro).
+- [x] `scanopt()` accoda: una seconda chiamata sullo stesso oggetto non svuota `optlist`/`errlist`. `optind` (globale) non viene riportato a 1 dalla classe: una seconda scansione di `argv` non trova nulla (o trova altro). 2026-12-06: `scanopt()` svuota le liste (liberando anche gli argomenti) e riporta `optind` a 1. PROVATO su Ancarlo (`test/gim_getopt_test.cc`, caso 8 e caso 9 di memoria).
 - [ ] `search()`: se l'opzione non c'e' lascia la posizione corrente dopo l'ultimo elemento (il `backup()` non viene ripristinato). Il `restore()` e' a slot singolo: un `search()` dentro un altro backup lo sovrascrive.
-- [ ] `strdup( optarg )` non viene mai liberato (`destroy_list` libera solo l'item): perdita di memoria per ogni opzione con valore. Il `strdup` non e' controllato per `NULL`.
+- [x] `strdup( optarg )` non viene mai liberato (`destroy_list` libera solo l'item): perdita di memoria per ogni opzione con valore. Il `strdup` non e' controllato per `NULL`. 2026-12-06: liberato in `clear_lists()` (chiamato da `scanopt()` e dal distruttore). PROVATO su Ancarlo (caso 9: 2000 giri senza allocazioni vive). Il controllo di `NULL` sul `strdup` non è ancora fatto.
 - [ ] `gim_memory->Alloc` per ogni item non viene controllato: con memoria esaurita `temp_opt` e' `NULL` e l'assegnazione successiva crasha.
-- [ ] Il costruttore imposta la globale `opterr = 0`: cambia il comportamento di `getopt()` per tutto il programma (niente messaggi di getopt).
+- [ ] Il costruttore imposta la globale `opterr = 0`: cambia il comportamento di `getopt()` per tutto il programma (niente messaggi di getopt). Aperto il 2026-12-06: resta come prima, da decidere.
 - [ ] `opterror = optopt` e' impostato anche per le opzioni valide: il campo non ha significato per loro (la doc lo dice).
 - [ ] Opzioni ripetute: entrambe finiscono nella lista, la classe non le segnala.
 - [ ] Solo opzioni corte: `--nome` non e' gestito (scelta della classe, da dichiarare; `getopt_long` non e' usato).
 - [ ] Le macro `GIM_GETOPT_OK` e `GIM_GETOPT_ERROR` non fanno `rewind()`: un ciclo parte dalla posizione corrente.
 - [ ] Non thread-safe: `optind`, `optarg`, `optopt`, `opterr` sono globali (su Windows `gim_optind` ecc. in `gim_platform_win32.cc`). Il `CLAUDE.md` la elenca come "non verificato".
 - [ ] Su Windows `getopt` e' la versione di `gim_platform_win32.cc` (con permutazione degli argomenti): il comportamento sugli errori va confrontato con quello POSIX sul test.
-- [ ] DA FARE: un test (`test/gim_getopt_test.cc`) con casi: opzione valida, valore mancante, opzione sconosciuta, senza `:` iniziale, `search()` su opzione assente, due chiamate a `scanopt()`. Da far girare su Proxima o Ancarlo (entrambi spenti al momento).
+- [x] Test `test/gim_getopt_test.cc` con casi: opzione valida, valore mancante, opzione sconosciuta, senza `:` iniziale, `search()` su opzione assente, due chiamate a `scanopt()`, nessuna perdita. FATTO e verde su Ancarlo 2026-12-06 (38 controlli). Su Proxima non ancora provato.
+- [ ] `search()` e `backup()`/`restore()`: il punto sopra su `search()` resta aperto.
 
 ## gim_string: riscritta (2026-11-27), NON compilata
 - [~] Riscritta `include/gim_string.h` e `src/gim_string.cc`. Corretti: copia profonda (costruttore di copia e assegnazione, prima condividevano il puntatore con double free), nessun limite fisso di 32 KB, `size()` sempre coerente, `clean()` svuota davvero, `cat()` funziona anche su testo vuoto, `left_find`/`right_find`/`equal` implementati (prima stub), `c_str()` non torna piu' NULL.
 - [~] Memoria: il buffer viene da `gim_memory` e viene sbloccato subito (la configurazione predefinita blocca le allocazioni, e `Free` rifiuta i blocchi bloccati). `Relloc` non e' usato (ha il difetto noto).
 - [~] Aggiunti: `compare`, `pos_of`/`rpos_of`, `substr`, `at`, `insert`, `erase`, `trim`/`trim_left`/`trim_right`, `upper`/`lower`, `replace`, `fields`/`field` (separatore), `starts_with`/`ends_with`, `set_format`/`cat_format`, `set_int`/`set_float`, `to_int`/`to_float`, `reserve`, operatori `=`, `==`, `!=`.
 - [ ] Cambi di interfaccia da verificare nei chiamanti: `size()`/`length()`/`capacity()` tornano `_gim_Uint32`; `set`/`cat` accettano solo `const char *`; `equal` torna `__GIM_YES`/`__GIM_NO`; `set(char*)` e `cat(char*)` non esistono piu'; la copia del testo precedente (`str_bkup`) e' stata tolta.
-- [ ] DA FARE: compilare e far girare `test/gim_string_test.cc` (deve dare 0 errori e nessun errore di memoria nel log), e compilare `gkdp`, `gkfp`, `gimstat` che usano `_gim_string`. Si fa su Proxima oppure su Ancarlo: entrambi sono spenti al momento (Proxima e a Genova, Ancarlo e qui ma spento).
+- [x] `test/gim_string_test.cc` compilato e verde su Ancarlo 2026-12-06: 115 controlli ok, 0 falliti. `gkdp`, `gkfp`, `gimstat` compilano con `gkmake` (esito 0). Su Proxima non ancora provato.
 - [ ] Non thread-safe (nessun lock). I puntatori restituiti da `c_str()`, `left_find()` e `right_find()` valgono fino alla prossima modifica del testo.
 - [ ] Non coperti: codifica (hex, base64), iteratori, confronto senza distinzione maiuscole/minuscole.
 - [x] gkmake -q: controllo delle dipendenze fatto con una configurazione a secco (provato con una libreria inesistente: esce con 1). Vecchia nota: controllare anche le dipendenze del progetto. Oggi -q verifica gli strumenti di gkmake e la cartella di build, ma non GTK4 (o altre librerie): GimUI ha pkg_check_modules(GTK4 REQUIRED) e il controllo scatta solo in configurazione. Proposta: una configurazione a secco di CMake dentro -q (senza compilare), cosi' gli stessi errori compaiono prima della build.
@@ -388,5 +393,13 @@ Letti nel sorgente (`src/gim_getopt.cc`, `include/gim_getopt.h`). Non corretti, 
 ## Database da script GDBS in memoria (2026-12-04)
 
 - [x] `gim_db_obj::init_from_gdbs_buffer(buffer, size)`: script GDBS da buffer (es. un file dentro un GKDP). Test `test/gim_db_gdbs_buffer_test.cc` (8 controlli, ALL OK).
-- [ ] `test/gim_db_printable_test.cc` non linka: usa `alloc_live`, che non esiste in libgim. Già così prima di queste modifiche.
+- [x] `test/gim_db_printable_test.cc` non linka: usa `alloc_live`, che non esiste in libgim. 2026-12-06: compila e passa su Ancarlo (ALL OK). Il link ora richiede `test/gim_alloc_count.cc` e i `--wrap` di `malloc`/`calloc`/`realloc`/`free`/`strdup` (vedi il commento in testa al test).
 - [ ] Documentazione Doxygen (`gkmake -d`) non rigenerata dopo le modifiche di GKDP e di `init_from_gdbs_buffer`: da verificare che la pagina GDBS e la classe gim_gkdp_obj compaiano.
+
+## Trovati usando le classi da GimUI (2026-12-06)
+- [ ] `gim_prsr_obj`/`_gim_kvalue`: `AddKey` accetta un nome di chiave con `::`, `Write` lo scrive, ma `Read` lo scarta senza errori. Rifiutarlo in `AddKey` o leggerlo; con un test.
+- [x] `gim_signal_obj` (`gim->signals`): richiesta di stop, funzioni per segnale, console di Windows; test `test/gim_signal_test.cc`; primo utente gkmakeUI. Nel gestore di default tolto `SIGKILL`, aggiunti `SIGFPE`/`SIGILL`.
+- [ ] `gim_signal`: il gestore di default scrive ancora con `gim_error` dentro il segnale (serve per i crash); `gim_forever` gira a vuoto occupando un core.
+- [ ] `gim_signal_obj`: non provati la chiusura della console di Windows né Linux. Prossimo utente: gkpUI.
+- [ ] Passata sulle scorciatoie (`signal`, `std::thread`, `fopen`, API di sistema) in GimUI, tool di Gim e parte PC di PicGim: usare la classe di Gim o aprire il difetto.
+- [ ] `gim_assistant` non è in `Makefile.am` (solo CMake): la build Linux autotools e `dist` non lo includono.

@@ -8,9 +8,9 @@
 #ifndef _GIM_ASSISTANT_GRU_MODEL_H_
 #define _GIM_ASSISTANT_GRU_MODEL_H_
 
-#include "gim.h"
+#include "lm.h"
 
-class gru_model_obj {
+class gru_model_obj : public lm_base {
 	public:
 		gru_model_obj( void );
 		~gru_model_obj( void );

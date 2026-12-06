@@ -141,6 +141,9 @@
 			/*! \brief	The errors found. */
 			_gim_list *			errlist;
 
+			/*! \brief	Empties both lists: frees the argument of each item (copied with strdup) and the items. */
+			void				clear_lists( void );
+
 		public:
 
 			/*!gim_getopt_obj constructor
@@ -156,8 +159,9 @@
 		    /*!gim_getopt_obj distructor
 		    */
 		    inline ~gim_getopt_obj() {
-				optlist->destroy_list();
-				errlist->destroy_list();
+				clear_lists();
+				delete optlist;
+				delete errlist;
 				gim_error->set( "gim_getopt_obj::gim_getopt_obj()" , "Getopt object deleted" );
 		    };
     };

@@ -14,6 +14,10 @@
 //
 #include <stdio.h>
 #include <string.h>
+/* the standard headers come before the Gim headers: gim.h defines min() as a macro, which breaks <string> and <vector> */
+#include <string>
+#include <vector>
+#include <unordered_map>
 #include "escape.h"
 #include "context.h"
 #include "reply_model.h"
@@ -30,7 +34,7 @@ static gim_db_obj *	db			= NULL;
 static char			session[ 128 ];
 static int			turn		= 0;
 static int			errors		= 0;
-static reply_model	rmod		= { NULL , NULL , 0 , 12345u };	/* the network, when --model is given */
+static reply_model	rmod		= { NULL , bpe_vocab() , 0 , 12345u };	/* the network, when --model is given */
 
 /* The database for the conversation. Created on the first run. */
 static bool open_database( void ) {
@@ -218,8 +222,8 @@ int main( int argc , char ** argv ) {
 
 	/* the network: when the model is not "none" the replies come from it, otherwise the echo */
 	if ( strcmp( S.model , SET_NONE ) != 0 && S.model[ 0 ] != '\0' ) {
-		rmod.net = new gru_model_obj;
-		if ( strcmp( S.vocab , SET_NONE ) == 0 || S.vocab[ 0 ] == '\0' || rmod.net->load( S.model ) != __GIM_OK ||
+		rmod.net = lm_create_for( S.model );	/* GRU (GKGR) or Transformer (GKTR), told by the file */
+		if ( rmod.net == NULL || strcmp( S.vocab , SET_NONE ) == 0 || S.vocab[ 0 ] == '\0' || rmod.net->load( S.model ) != __GIM_OK ||
 			 ! rm_load_vocab( S.vocab , rmod ) || rmod.n != rmod.net->vocabulary() ) {
 			fprintf( stderr , "gim_assistant: cannot load the model %s with the vocabulary %s (both are needed, and the sizes must agree)\n" ,
 					 S.model , S.vocab );

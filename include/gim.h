@@ -171,6 +171,11 @@
 			gim_identity_obj		* identity;
 
 			/*!
+				\brief	Orderly handling of the signals: stop requests and your functions. See gim_signal_obj.
+			*/
+			gim_signal_obj			* signals;
+
+			/*!
 				\brief	Interface of the application: window and console facilities.
 			*/
 			gim_interface_obj		* interface;

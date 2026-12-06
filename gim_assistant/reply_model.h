@@ -1,8 +1,8 @@
 //
-//  reply_model.h  -  the reply of gim_assistant from the GRU (fase 4): vocabulary, replay of the context, sampling.
+//  reply_model.h  -  the reply of gim_assistant from the GRU: subword vocabulary (bpe.h), replay of the context, sampling.
 //
-//  Format of a message for the network, as in scripts/train_gru.py: <BOS> words <EOS>. A reply starts with <BOS> and
-//  is sampled word by word (temperature and top_k from assistente.conf, SAMPLING) until <EOS> or max_words.
+//  Format of a message for the network, as in scripts/train_v3.py: <BOS> pieces <EOS>. A reply starts with <BOS> and
+//  is sampled piece by piece (temperature and top_k from assistente.conf, SAMPLING) until <EOS> or max_words pieces.
 //  The state of the network is rebuilt for each message from the lines still in the context (the limit of
 //  context.h): the network cannot forget a single turn, so it is replayed from the kept ones.
 //
@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
-#include "gim_tokenizer.h"
+#include "bpe.h"
 #include "escape.h"
 #include "context.h"
 #include "gru_model.h"
@@ -22,56 +22,38 @@
 #define RM_BOS			2
 #define RM_EOS			3
 struct reply_model {
-	gru_model_obj *		net;		/* the loaded network, NULL when the program answers with the echo */
-	gim_string_obj *	words;		/* the vocabulary: words[i] is the word of index i */
-	int					n;			/* number of words (7000) */
+	lm_base *			net;		/* the loaded network (GRU or Transformer), NULL when the program answers with the echo */
+	bpe_vocab			vocab;		/* the subword pieces: vocab.piece[i] is the piece of index i */
+	int					n;			/* number of pieces (the vocabulary size, 8000) */
 	unsigned int		seed;		/* state of the random generator (fixed, so a run can be repeated) */
-	gim_tokenizer_obj	tok;
 	float				temperature;	/* from assistente.conf (SAMPLING) or --temperature */
 	int					top_k;			/* the sampling keeps the top_k most probable words */
-	int					max_words;		/* a reply has at most max_words words */
+	int					max_words;		/* a reply has at most max_words pieces */
 };
 
-/* the vocabulary file: one word per line, the first four are the special tokens of train_gru.py */
+/* the vocabulary file (scripts/export_v3.py): id TAB score TAB piece. The first four pieces are the special tokens. */
 static bool rm_load_vocab( const char * path , reply_model & rm ) {
-	FILE * f = fopen( path , "rb" );
-	if ( f == NULL )
+	if ( ! bpe_load( path , rm.vocab ) )
 		return false;
-	int cap = 8192;
-	rm.words = new gim_string_obj[ cap ];		/* objects: created with new, as the rest of Gim */
-	static char line[ 512 ];
-	rm.n = 0;
-	while ( fgets( line , sizeof( line ) , f ) != NULL && rm.n < cap ) {
-		size_t l = strlen( line );
-		while ( ( l > 0 ) && ( ( line[ l - 1 ] == '\n' ) || ( line[ l - 1 ] == '\r' ) ) )
-			line[ --l ] = '\0';
-		rm.words[ rm.n++ ].set( line );
-	}
-	fclose( f );
-	return rm.n >= 4 && strcmp( rm.words[ RM_PAD ].c_str() , "<PAD>" ) == 0 && strcmp( rm.words[ RM_EOS ].c_str() , "<EOS>" ) == 0;
+	rm.n = rm.vocab.size();
+	return rm.n >= 4 && rm.vocab.piece[ RM_PAD ] == "<pad>" && rm.vocab.piece[ RM_UNK ] == "<unk>" &&
+		   rm.vocab.piece[ RM_BOS ] == "<s>" && rm.vocab.piece[ RM_EOS ] == "</s>";
 }
 
 static void rm_free( reply_model & rm ) {
 	delete rm.net;
-	delete [] rm.words;
 	rm.net = NULL;
-	rm.words = NULL;
+	rm.vocab = bpe_vocab();
+	rm.n = 0;
 }
 
-static int rm_word_id( reply_model & rm , const char * w ) {
-	for ( int i = 0 ; i < rm.n ; i++ )
-		if ( strcmp( rm.words[ i ].c_str() , w ) == 0 )
-			return i;
-	return RM_UNK;
-}
-
-/* feeds one message: <BOS> words <EOS>. The text is raw (unescaped). */
+/* feeds one message: <BOS> pieces <EOS>. The text is raw (unescaped). */
 static void rm_feed_message( reply_model & rm , const char * text ) {
+	std::vector<int> ids;
+	bpe_encode( rm.vocab , text , ids );
 	rm.net->step( RM_BOS );
-	rm.tok.set_line( text );
-	gim_string_obj word;
-	while ( rm.tok.next_word( word ) == __GIM_OK )
-		rm.net->step( rm_word_id( rm , word.c_str() ) );
+	for ( size_t i = 0 ; i < ids.size() ; i++ )
+		rm.net->step( ids[ i ] );
 	rm.net->step( RM_EOS );
 }
 
@@ -90,8 +72,8 @@ static float rm_uniform( reply_model & rm ) {
 	return (float) ( rm.seed >> 8 ) / 16777216.0f;
 }
 
-/* Samples the reply after the messages already fed. out gets the words separated by spaces (lower case, as the
-   vocabulary). Returns the number of words; 0 when the network ends at once. */
+/* Samples the reply after the messages already fed. out gets the text of the sampled pieces (decoded, as
+   SentencePiece decodes them). Returns the number of pieces; 0 when the network ends at once. */
 static int rm_generate( reply_model & rm , gim_string_obj & out ) {
 	out.clean();
 	int V = rm.n;
@@ -106,6 +88,7 @@ static int rm_generate( reply_model & rm , gim_string_obj & out ) {
 		return 0;
 	}
 	int words = 0;
+	std::vector<int> chosen_ids;
 	rm.net->step( RM_BOS );
 	while ( words < rm.max_words ) {
 		const float * lg = rm.net->logits();
@@ -147,15 +130,16 @@ static int rm_generate( reply_model & rm , gim_string_obj & out ) {
 		}
 		if ( chosen == RM_EOS )
 			break;
-		if ( words > 0 )
-			out.cat( " " );
-		out.cat( rm.words[ chosen ].c_str() );
+		chosen_ids.push_back( chosen );
 		words++;
 		rm.net->step( chosen );
 	}
 	gim_memory->Unlock_and_free( score );
 	gim_memory->Unlock_and_free( copy );
 	gim_memory->Unlock_and_free( prob );
+	std::string text;
+	bpe_decode( rm.vocab , chosen_ids , text , RM_EOS + 1 );
+	out.set( text.c_str() );
 	return words;
 }
 

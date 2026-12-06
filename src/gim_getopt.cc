@@ -49,9 +49,39 @@ void	gim_getopt_obj::setopt( const char * useropt ) {
 }
 
 
+/* Empties both lists. Each argument was copied with strdup(), so it is freed here, before the items.
+   destroy_list() is called only on a non empty list: on an empty one it only logs a warning. */
+void	gim_getopt_obj::clear_lists( void ) {
+	_gim_list * lists[ 2 ] = { optlist , errlist };
+	for ( int l = 0 ; l < 2 ; l++ ) {
+		_gim_Uint32 n = lists[ l ]->items();
+		if ( n == 0 )
+			continue;
+		lists[ l ]->rewind();
+		for ( _gim_Uint32 i = 0 ; i < n ; i++ ) {
+			_gim_option * item = (_gim_option *) lists[ l ]->get_item();
+			if ( item != NULL ) {
+				free( item->argument );
+				item->argument = NULL;
+			}
+			if ( i + 1 < n )
+				lists[ l ]->next_item();
+		}
+		lists[ l ]->destroy_list();
+	}
+}
+
+
 void	gim_getopt_obj::scanopt( int argc, char * const argv[] ) {
 	_gim_option *  temp_opt = NULL;
 	char c;
+
+	/* a new scan replaces the results of the previous one: the lists describe this call only */
+	clear_lists();
+
+	/* getopt() keeps its position in optind between calls: a new scan must start from the first argument,
+	   otherwise a second object (or a second call) finds nothing after the first scan */
+	optind = 1;
 
 	while ( ( c = getopt ( argc , argv , options )) != -1 ) {
 		temp_opt = (_gim_option *)gim_memory->Alloc ( sizeof( _gim_option ) , __GIM_GETOPT_ITEM , __GIM_HIDE  );
@@ -76,8 +106,8 @@ void	gim_getopt_obj::scanopt( int argc, char * const argv[] ) {
 					temp_opt->status = __GIM_OPT_UNKNOWN;
 			}
 			else {
-				if ( c == '?' )
-					temp_opt->status = __GIM_OPT_NOT_OK;
+				/* without the leading ':' a missing value and an unknown option are both __GIM_OPT_NOT_OK */
+				temp_opt->status = __GIM_OPT_NOT_OK;
 			}
 			errlist->add_item( temp_opt );
 		}

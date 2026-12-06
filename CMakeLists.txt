@@ -109,7 +109,8 @@ if(GIM_BUILD_TOOLS)
 	gim_tool(gimstat     gim_stat/gimstat.cc)
 	gim_tool(gkmake      gkmake/main.cc gkmake/gkm_header.cc)
 	gim_tool(gimaitrain gim_ai_train/main.cc)
-	gim_tool(gim_assistant gim_assistant/main.cc gim_assistant/win_args.cc gim_assistant/gru_model.cc)
+	gim_tool(gim_assistant gim_assistant/main.cc gim_assistant/win_args.cc gim_assistant/gru_model.cc
+		gim_assistant/lm.cc gim_assistant/transformer_model.cc)
 	gim_tool(gimshell
 		gim_shell/main.cc gim_shell/gim_sh_callback.cc gim_shell/gim_sh_commands.cc
 		gim_shell/gim_sh_environ_obj.cc gim_shell/gim_sh_mainloop.cc gim_shell/gim_sh_db.cc gim_shell/gim_sh_table.cc gim_shell/gim_sh_record.cc)

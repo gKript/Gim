@@ -93,7 +93,7 @@ Per tutto ciò che riguarda Gim (scrivere codice, compilare, provare, eseguire, 
 - **Altri tool di Gim:** `gimshell`, `gimstat`, `gkfp`, `gkdp`.
 - Se un tool o una classe non basta, si correggono in Gim, con un test. Non si scrive una versione parallela.
 - Ricorrere a strumenti esterni solo se quelli di Gim sono verificati inadatti, e dirlo nella risposta.
-- I file di configurazione (`gim.conf`, `.gkmake_conf`) si scrivono con le API di Gim, non a mano.
+- I file di configurazione (`gim.conf`, `.gkmake_conf`) si scrivono con le API di Gim, non a mano. Anche una modifica a mano di una chiave letta si perde: se Gim è in esecuzione tiene le chiavi in memoria e, quando scende, riscrive il file.
 
 ## Altre regole di progetto
 

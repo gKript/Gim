@@ -2,6 +2,53 @@
 
 Scritto per una nuova sessione che non ha memoria del lavoro precedente. Aggiornare alla fine di ogni sessione.
 
+## >>> 2026-12-06 sera (Ancarlo): memory page <<<
+
+- `gim_memory_page_obj` implementato (`include/gim_memory.h`, `src/gim_memory.cc`), classe generica; `gim_memory` non la usa ancora.
+- Chiavi nuove in `[memory]`: `page_size_kb` (default 1024) e `page_small_max` (default 1024), aggiunte da `gim_environment.cc` anche ai `gim.conf` esistenti. Provato: cambiandole cambia la page, senza chiavi valgono i default.
+- `test/gim_memory_page_test.cc` verde; `test/gim_memory_bench.cc` (64 B, alloca+libera: page 38 ns, malloc 31, gim_memory 475). Il nodo `_gim_gkp_flist` è di 1472 B: per metterlo in page serve `page_small_max` 2048.
+- Dopo le modifiche: `gkmake` ok, test standalone di libreria e `run_db_records.ps1` verdi. Non rilanciati: assistant, gru, tokenizer, `gim_assistant_e2e.ps1`, giro gkfp.
+- Dimenticanze: `report_live()`/`report_leaks()` nella page; `gim_memory` e page registrano file e riga di ogni `Alloc` (`gim_where`, `__builtin_FILE/LINE`), scritti nel resoconto quando non c'è un codice chiamante. Cambia la firma delle `Alloc`: chi linka libgim (GimUI, PicGim PC) va ricompilato, non ancora provato.
+- gkmakeUI (GimUI): le righe con `!`, `warning:` ed `error:` sono evidenziate nel log (`GimUILog` colora per tipo). GimUI ricompilato con la libreria nuova; non provato a video.
+- Ancarlo: cache di `build_e` rigenerata (copiava i tool in `build-mingw`, ora in `.gimin`; tipo di build da vuoto a `Release`). `gkmake -q` senza problemi.
+- GimUI: tasto Clear nell'intestazione di Output; splash di gkmakeUI centrato (solo Windows) e con dissolvenza di 700 ms (`gimui_splash_present`/`gimui_splash_fade_out` in `gimui_style`). Verificato a video su Ancarlo. GimUI non è sotto git.
+- Discusso, non ancora scritto: chiave `[memory] use_page` (default OFF) per far usare la page a `gim_memory`, con `Check`/`Lock`/`Unlock`/`Relloc`/`Duplicate` che la seguono.
+- Prossimi passi: voci `gim_memory_page_obj` in `SYNC/TODO_GIM.md`. Nessun commit.
+
+## >>> 2026-12-06 (Ancarlo, modalità full): test standalone, getopt, gim_file, gkfp threaded <<<
+
+**Stato:** tutto il lavoro di oggi è NELLE MODIFICHE NON COMMITTATE del branch `windows-port`. Niente commit né push (solo su richiesta esplicita).
+
+**Build:** `gkmake` esce con 0 (ultima build dopo le modifiche a `gim_file`, `gim_getopt` e `gim_alloc_count`). `gkmake -d` esce con 0 ma dà 102 warning di Doxygen, non 76. Il tema è RIMANDATO: la documentazione verrà rifatta in profondità, e i warning si sistemano con quel lavoro.
+
+**Correzioni nella libreria (con test):**
+- `gim_getopt` (`src/gim_getopt.cc`, `include/gim_getopt.h`):
+  - `scanopt()` azzera `optind` all'inizio: prima un secondo oggetto (o una seconda chiamata) non trovava più opzioni.
+  - Senza `:` iniziale, un valore mancante dà `__GIM_OPT_NOT_OK` (prima `status` restava non inizializzato).
+  - Ogni `scanopt()` svuota prima le liste (decisione dell'utente: le liste descrivono solo l'ultima chiamata). Il metodo privato `clear_lists()` libera anche gli argomenti copiati con `strdup`, che prima non venivano mai liberati; il distruttore libera anche i due oggetti lista.
+- `gim_file` (`src/gim_file.cc`):
+  - Il manager rifiuta `flush()` e `close()` con handler NULL (prima andava in segfault).
+  - `gim_file_obj::close()`: azzera `handler` e `f_buffer`; una seconda chiusura esce con WARNING (prima leggeva memoria liberata).
+  - Dopo la chiusura, `name()`, `size()` (entrambe le forme), `type()`, `load()`, `load_gch()`, `flush()`, `put()`, `unload()`, `fp()`, `fd()`, `fm()`, `buffer()` danno risposta vuota (NULL, 0, -1 o `__GIM_NOT_OK`) con WARNING, senza dereferenziare il puntatore. `check()` e `get_handler()` non dereferenziano e sono invariati.
+- `gim_alloc_count` (`test/gim_alloc_count.cc`): NON intercetta più `operator new`/`delete`. libstdc++ chiama `malloc`/`free` internamente, e il wrap contava ogni `new` due volte. Ora intercetta solo `malloc`, `calloc`, `realloc`, `free`, `strdup`. Verificato: `new`/`delete` a coppie dà 0, `new` senza `delete` dà +1000.
+  - Di conseguenza i quattro `--wrap` di `new`/`delete` sono stati tolti dalle righe di compilazione di `gim_prsr_get_test`, `gim_prsr_read_test`, `gim_prsr_write_test` e `gim_db_printable_test`. Tutti e quattro ALL OK con il helper corretto.
+
+**Test (compilati con `g++` come da commento in fondo a ogni file, linkati a `build_e\libgim.a`, log in `build_e\tests\`):**
+- Verdi, con i numeri: `gim_string_test` 115 ok; `gim_time_test` 18 ok; `gim_checksum_test` 14 ok; `gim_list_test`, `gim_kvalue_delsection_test`, `gim_error_fallback_test`, `gim_lexical_case_test`, `gim_queue_test`, `gim_directory_remove_test`, `gim_db_deferred_test`, `gim_db_gdbs_buffer_test` (8), `gim_db_script_types_test`, `gim_assistant_test`, `gim_gkdp_buffer_test`, `gim_prsr_get/read/write/long_test`, `gim_db_printable_test` (ora compila e passa); `gim_gru_test` su `Pool\gru_1000\epoch_3.gkgr` (argmax 1, 6,6619; file con un byte cambiato rifiutato); `gim_assistant_bpe_test` su `Pool\gru_v3\v3a\vocab_8000.txt` ALL OK; `gim_assistant_tr_test` su `Pool\gru_v3\t1\epoch_12.gktr` (differenza massima 5,34·10⁻⁵, non 3·10⁻⁵ come nel checklist); `gim_assistant_reply_test` su `v3a\epoch_12.gkgr` (due run identiche).
+- Nuovi o estesi, verdi: `gim_getopt_test` (`test/gim_getopt_test.cc`, nuovo, 38 controlli: valido, valore mancante, sconosciuta, con e senza `:`, `search()`, due `scanopt()`, nessuna perdita su 2000 giri). `gim_file_load_test` (39 controlli: aggiunti `type()`, unload+load, close doppio, accessori dopo chiusura, flush con buffer e handler NULL). `gim_gkdp_attach_test` 25 ok (lanciato dalla sua cartella). `gim_tokenizer` (vedi sotto).
+- Script: `test\db_records\run_db_records.ps1` ALL OK; `test\gim_assistant_e2e.ps1` ALL OK (il numero dei 17 controlli non è stato contato).
+- Confronti con Python:
+  - GRU: i primi 5 logit e l'argmax su `epoch_3.npz`, sequenza `2 37 512 9 1`, coincidono con `gru_lm.step()` a 4 decimali.
+  - Tokenizer: il driver C++ e `estrai_parole()` di `scripts/train_gru.py` danno lo stesso output su tutti i 13 `SYNC/*.md` (27.861 parole, 1.737 righe); la sola differenza è il ritorno a capo (`\r\n` di Windows). Il conteggio non torna con il documento che parla di 21.076 parole e 138 KB: oggi i file pesano 185 KB.
+- gkfp con `[thread] gim_gkfp` YES e NO, pacchetti cifrati (password): il log dà "thread permitted" e "thread disabled". Estratti: 16 file, hash SHA-256 uguali all'originale in entrambi i casi. Dati: i 13 `SYNC/*.md`, un file casuale da 5 MB, un file piccolo in una sottocartella, un file vuoto. Il pacchetto senza password non usa i worker, quindi non prova il ramo parallelo. Chiave impostata con l'API di Gim (programma di servizio nella scratchpad, non nel repo) e rimessa a YES a fine prova. Limite: non c'era un checksum del build precedente, quindi il confronto è con l'originale.
+- Verifica dei warning Doxygen: i due su `gim_gkp_cryptography.h` (righe 62 e 93) NON vengono dalle modifiche di oggi. Il file non risulta modificato rispetto a HEAD (commit `53c9930`). La differenza 102 contro 76 non è spiegata da questo file. RIMANDATO con la documentazione (vedi sezione 7).
+
+**Config di questo PC:** `C:\Users\asynt\.gim\Gkfp\gim.conf` ora ha la sezione `[thread]`, con `gim_gkfp = YES` (il default). Il file è di questo PC, non va nel repo.
+
+**Placeholder:** nei commenti di compilazione di `gim_file_load_test.cc` e `gim_lexical_case_test.cc` `build-<host>` è diventato `build_e` (la cartella di build di Ancarlo).
+
+**Cose ancora aperte:** le voci di `gim_file` e i commenti `build-proxima` in 9 test (sezione 4); la documentazione Doxygen, rimandata (sezione 7).
+
 ## >>> 2026-12-05: Fase 1 della roadmap (WePIC_presentazione_v3.pptx) <<<
 
 - **Test di tempo e checksum eseguiti su Ancarlo** (compilati con `g++ -I build_e/stage`, linkati a `build_e/libgim.a`): `gim_time_test` 18 ok, 0 falliti; `gim_checksum_test` 14 ok, 0 falliti. Nel log ci sono messaggi CRITICAL: sono attesi, il test apre di proposito un file inesistente.
@@ -81,7 +128,7 @@ Scritto per una nuova sessione che non ha memoria del lavoro precedente. Aggiorn
 - **Prossimi passi**: 1) quando l'addestramento finisce, guardare la perdita sulle 50 conversazioni di controllo; 2) definire il formato dei pesi (file `.npz` ora, da convertire in un formato leggibile dal C++); 3) il C++ che carica i pesi e calcola la risposta, dentro `gim_assistant`.
 - **Non committato** nulla di questa sessione.
 
-Stato al 2026-11-29.
+Stato al 2026-12-06.
 
 ## 1. Partenza (sempre)
 
@@ -419,6 +466,20 @@ Stato al 2026-11-29.
 - Il database accetta valori che il trainer scarta (range 0..65535 di `ch0`).
 - Il database `prova` nella home di Gim è sparito durante i test, causa non spiegata.
 - Import CSV con database PERMANENT lento: ogni riga riscrive il file (serve l'inserimento a blocchi).
+- Doxygen, RIMANDATO: `gkmake -d` dà 102 warning contro i 76 attesi. La documentazione verrà rifatta in profondità, e i warning si sistemano con quel lavoro. Due sono su `include/gim_gkp_cryptography.h` (riga 62: blocco `\fn password(...)` che non corrisponde a nessun membro, la funzione reale è `simple_password`; riga 93: parametri di `apply_stream` non documentati), già presenti in HEAD (`53c9930`).
+- `gim_getopt`:
+  - il costruttore imposta la globale `opterr = 0` (cambia `getopt()` per tutto il programma);
+  - `--nome` (opzioni lunghe) non è gestito;
+  - le macro `GIM_GETOPT_OK` e `GIM_GETOPT_ERROR` non fanno `rewind()`;
+  - su Windows `getopt` è quella di `gim_platform_win32.cc`: il comportamento sugli errori non è stato confrontato con quello POSIX.
+- `gim_file` (voci in `SYNC\TODO_GIM.md`, sezione gim_file 2026-11-27):
+  - `gim_file_manager_obj::close(const char *)`: nessun test (il test chiude sempre per handler);
+  - `open_fd()` con `__GIM_WRITE`/`__GIM_APPEND` e `O_CREAT`: nessun test che verifichi la creazione del file;
+  - `open_fm()` su file vuoto: il costruttore lo segnala come "File not found";
+  - `gim_file_obj::name( const char * )`: dichiarato in `include/gim_file.h` (riga 325), NON definito: verificato il 2026-12-06 con una ricerca in `src/` e `include/`. L'unica `name` definita è `name( void )`.
+- Commenti di compilazione con `build-proxima`: sistemati solo in due test (`gim_file_load_test` e `gim_lexical_case_test`, dove c'era `build-<host>`, ora `build_e`). Restano in 9 test: `gim_assistant_reply_test`, `gim_assistant_tr_test`, `gim_db_printable_test`, `gim_gkdp_buffer_test`, `gim_prsr_get_test`, `gim_prsr_long_test`, `gim_prsr_read_test`, `gim_prsr_write_test`, `gim_queue_test`. Sono solo commenti: i comandi reali su Ancarlo usano `build_e`.
+- Tokenizer: manca il file `casi.txt` con il riferimento Python per `test/gim_tokenizer_test.cc`. Il confronto di oggi è stato fatto con `estrai_parole()` su `SYNC\*.md`, non con casi a mano.
+- Conteggio parole di `SYNC\*.md`: oggi 27.861 parole, 185 KB, 13 file; il documento `ROADMAP_ASSISTENTE.md` dice 21.076 parole e 138 KB. Da riallineare.
 
 ## 5. Issue su GitHub (gKript/Gim, aperti, 2020)
 
@@ -437,6 +498,26 @@ Stato al 2026-11-29.
 
 ## 7. Prossimo passo
 
-Cifratura: aggiungere la sezione "Versioni" a `SYNC\FORMATO_FILE.md`, poi il passo 1 del piano (casualità del sistema). Prima, una decisione dell'utente: classe nuova o modifica di `gim_gkp_cryptography`. Su Proxima: lanciare lo script di avvio e verificare il modo `full`.
+1. **Commit:** solo se l'utente lo chiede. Tutto il lavoro del 2026-12-06 è nelle modifiche non committate (vedi la sezione di oggi in testa).
+2. **Doxygen (rimandato):** la documentazione verrà rifatta in profondità. I 102 warning e i due su `gim_gkp_cryptography.h` (righe 62 e 93) si sistemano con quel lavoro, non prima.
+3. **Proxima:** rifare la stessa lista di test. Le modifiche di oggi (`gim_getopt`, `gim_file`, `gim_alloc_count`, `gim_file_load_test`, `gim_getopt_test`) sono verificate solo su Ancarlo.
+4. **Voci del TODO ancora aperte** su `gim_file` (vedi la sezione 4).
+
+Cifratura (in attesa, dalla sessione precedente): aggiungere la sezione "Versioni" a `SYNC\FORMATO_FILE.md`, poi il passo 1 del piano (casualità del sistema). Prima, una decisione dell'utente: classe nuova o modifica di `gim_gkp_cryptography`. Su Proxima: lanciare lo script di avvio e verificare il modo `full`.
 
 Database (in attesa): voce successiva del TODO sul database: inserimento a blocchi e salvataggio differito (il CSV su database PERMANENT riscrive il file a ogni riga). Poi i comandi GDBS per CSV.
+
+## 2026-12-06 sera: gim_signal_obj
+
+- Nuova classe `gim_signal_obj`, oggetto `gim->signals` (`trap_stop`, `trap`, `stop_requested`, `dispatch`, `finished`, `release`). Test `test/gim_signal_test.cc`: 19 controlli verdi su Ancarlo.
+- Gestore di default (`sig_trap`): non registra più `SIGKILL`, registra `SIGFPE` e `SIGILL`, rimette subito l'azione di default.
+- gkmakeUI usa `gim->signals`; provati avvio e chiusura dalla finestra. E' un programma GUI: Ctrl+C non la raggiunge, quindi lo stop da segnale è provato solo dal test.
+- gkmakeUI ricorda il tema (`gkmakeui.conf`, `ui_style` / `theme`).
+- Nessun commit.
+
+## 2026-12-06 notte: auto_dispatch
+
+- `gim->signals->auto_dispatch( __GIM_YES )`: un thread dorme fino al segnale e chiama le funzioni. Lo permette `gim.conf` (`system::sig_auto_dispatch`, default OFF, e `thread::gim_signal`), lo avvia solo il codice.
+- Test `test/gim_signal_test.cc`: 28 controlli verdi, tre giri. Provato solo su Windows.
+- Discusso, non scritto: `gim_timer_obj`, `signals->wait(ms)`, `untrap(sig)`, `trap_raw()`.
+- Il riferimento "Nessun commit" sopra è superato: lavoro committato in locale su `windows-port`, senza push.

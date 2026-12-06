@@ -71,6 +71,8 @@ Un solo codice per "password errata o file alterato" (non distinguere i due casi
 1. **Dimensione massima del payload.** Serve un limite per il buffer. Proposta: il limite della memoria disponibile, da fissare nel codice con una costante.
 2. **Minimo di `kdf_iterations`.** Si sceglie misurando il tempo su Ancarlo, non da una cifra presa a memoria. Finché non è misurato, il controllo resta da scrivere ma il valore è `da fissare`.
 3. **Classe nuova o modifica di `gim_gkp_cryptography`.** Vedi la domanda al punto precedente: il formato non dipende dalla risposta.
+4. **Versioni.** Decisione del 2026-11-27 (da scrivere qui): `reserved` e i bit di `flags` non usati valgono 0 e il lettore rifiuta i valori diversi. Una versione nuova solo quando cambia il layout. Lo scrittore produce solo l'ultima versione; il lettore le legge tutte. Un file di test per ogni versione, conservato nel repository.
+5. **Firma (modo B, rimandato).** Decisione del 2026-11-27: il bit 0 di `flags` indica un file firmato; la firma Ed25519 (64 byte) va dopo il tag del payload, e NON è allegata la chiave pubblica del firmatario. Il ricevente prova la firma con le chiavi della propria rubrica. Il formato di questa parte si scrive quando si fa il modo B.
 
 ## Vettori di test
 

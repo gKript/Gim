@@ -8,7 +8,7 @@
 //  memory (gim_error keeps them until the log file is open), and the count is the parser's.
 //  Run it in a scratch folder: it writes gim_prsr_read_test.conf there.
 //  Build (from the Gim folder, with the library built by gkmake):
-//    g++ -std=c++14 -I build-proxima/stage/gim test/gim_prsr_read_test.cc test/gim_prsr_get_mem.cc test/gim_alloc_count.cc build-proxima/libgim.a -lpthread -lpsapi -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup,--wrap=_Znwy,--wrap=_Znay,--wrap=_ZdlPv,--wrap=_ZdaPv,--wrap=_ZdlPvy,--wrap=_ZdaPvy -o gim_prsr_read_test.exe
+//    g++ -std=c++14 -I build-proxima/stage/gim test/gim_prsr_read_test.cc test/gim_prsr_get_mem.cc test/gim_alloc_count.cc build-proxima/libgim.a -lpthread -lpsapi -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup -o gim_prsr_read_test.exe
 //
 /* Standard library used on purpose: this is a test program that checks the library from outside. The allocations are
    counted in gim_alloc_count.cc and the memory of the process is printed from gim_prsr_get_mem.cc (psapi): no Gim class
