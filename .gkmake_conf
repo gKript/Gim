@@ -52,8 +52,8 @@
         coder                            = asynt
         host                             = Ancarlo
         gkmake_rel                       = 0.9
-        total_build_number               = 116
-        succesful_build_number           = 101
+        total_build_number               = 120
+        succesful_build_number           = 105
     } 
     # ------------------------------------
 

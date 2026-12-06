@@ -114,7 +114,7 @@
 				the configuration gives the permission, only the code starts it.
 				@warning	The functions then run in another thread: protect the shared data. Do not use it if they touch a GUI.
 				@return		__GIM_OK, or __GIM_NOT_OK if not allowed */
-			_gim_flag	auto_dispatch( _gim_flag on );
+			_gim_flag	auto_dispatch( _gim_flag on );	// started only by code: gim.conf (sig_auto_dispatch = ON) allows it, never starts it
 			/*! Tells that the cleanup after a stop request is done (needed only for the close of a Windows console). */
 			void		finished( void );
 			/*! Forgets the signals received and the stop request. */

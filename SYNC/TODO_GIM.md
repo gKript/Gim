@@ -403,3 +403,5 @@ Letti nel sorgente (`src/gim_getopt.cc`, `include/gim_getopt.h`). Non corretti, 
 - [ ] `gim_signal_obj`: non provati la chiusura della console di Windows né Linux. Prossimo utente: gkpUI.
 - [ ] Passata sulle scorciatoie (`signal`, `std::thread`, `fopen`, API di sistema) in GimUI, tool di Gim e parte PC di PicGim: usare la classe di Gim o aprire il difetto.
 - [ ] `gim_assistant` non è in `Makefile.am` (solo CMake): la build Linux autotools e `dist` non lo includono.
+- [x] Commento in fondo a una riga: la chiave si perdeva alla lettura. Corretto in `scan_line`; test `test/gim_prsr_inline_comment_test.cc`.
+- [ ] Parser: un valore che contiene `#` viene tagliato lì, e `AddKey` lo accetta senza avvisare.

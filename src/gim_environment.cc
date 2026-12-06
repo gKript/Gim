@@ -506,6 +506,7 @@ void	gim_set_application_name( const char * app_name ) {
 
 
 void	gim_home_obj::add_default_comment( void ) {
+	gim_conf->AddKeyComment( "system" , "sig_auto_dispatch" , PRSR_INLINE , "allows auto_dispatch(), which only code can start" );
 	gim_conf->AddKeyComment(	"debug"			, "debug_format"	, PRSR_AFTER , DEBUG_FORMAT_COMMENT );
 		gim_conf->AddKeyComment( "debug" , "min_type" , PRSR_BEFORE , "Minimum level written to the log: DEBUG, MESSAGE (default), WARNING, CRITICAL or FATAL" );
 		{

@@ -521,3 +521,10 @@ Database (in attesa): voce successiva del TODO sul database: inserimento a blocc
 - Test `test/gim_signal_test.cc`: 28 controlli verdi, tre giri. Provato solo su Windows.
 - Discusso, non scritto: `gim_timer_obj`, `signals->wait(ms)`, `untrap(sig)`, `trap_raw()`.
 - Il riferimento "Nessun commit" sopra è superato: lavoro committato in locale su `windows-port`, senza push.
+
+## 2026-12-06 notte: commenti in linea nel parser
+
+- Corretti due difetti del lessico: un `#` a fine riga faceva perdere la chiave; un `[` in un commento faceva leggere un file Lex B come Lex A. Test `test/gim_prsr_inline_comment_test.cc`.
+- `gim.conf`: commento in linea su `system::sig_auto_dispatch`.
+- I programmi linkati con la libgim vecchia non leggono i commenti in linea: ricompilarli.
+- Commit e push su `windows-port`.

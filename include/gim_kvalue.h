@@ -665,8 +665,8 @@
 
 	Comments are written, but not read: after a Read() and a Write() the comments that were in the file are gone.
 
-	\warning	A line that contains \# is read as a comment, all of it. A key written with a comment on the same line
-				(PRSR_INLINE) is therefore lost at the next Read(), and in Lex A and C the opening of a section too. Use PRSR_BEFORE or PRSR_AFTER.
+	\# starts a comment wherever it is: a whole line, or the end of a line after a key or a section.
+	\warning	For the same reason a value cannot contain \#: what follows it is read as a comment.
 
 	\section	gimdoc_kv_threads	Threads
 

@@ -79,6 +79,17 @@ bool	prsr_lexical_class::is_in_string ( char s1 , const char * s2 ) {
 	return __GIM_NO;
 }
 
+/* line has no spaces and no tabs. True if it is all a comment; otherwise the comment at its end, if any, is cut away,
+   so the line is classified by what comes before "#" (the tokenizer already stops there). */
+static bool is_comment_line( char * line ) {
+	char * hash = strchr( line , '#' );
+	if ( hash == line )
+		return true;
+	if ( hash != NULL )
+		*hash = '\0';
+	return false;
+}
+
 _gim_flag	prsr_lexical_class::scan_line	( char * line ) {
 	if 	( lex_type == __LEX_A ) {
 		if	( Syntax.Feof == __GIM_ON ) 
@@ -87,10 +98,10 @@ _gim_flag	prsr_lexical_class::scan_line	( char * line ) {
 			return __BLANK;
 		char filt[ PRSR_MAX_LINE ];
 			snprintf( filt , sizeof( filt ) , "%s" , line );	/* a copy: 'line' must keep its spaces */
-			char * tmp = char_filter( filt , ' ' );
-		if ( is_in_string ( tmp , "#" ) )
+			char * tmp = char_filter( char_filter( filt , ' ' ) , '\t' );
+		if ( is_comment_line( tmp ) )
 			return __COMMENT;
-		else if	( is_in_string ( tmp , "<" ) )
+		if	( is_in_string ( tmp , "<" ) )
 			return __TITLE_O ;
 		else if ( is_in_string ( tmp , ">" ) )
 			return __TITLE_C ;
@@ -112,11 +123,11 @@ _gim_flag	prsr_lexical_class::scan_line	( char * line ) {
 			return __BLANK;
 		char filt[ PRSR_MAX_LINE ];
 			snprintf( filt , sizeof( filt ) , "%s" , line );	/* a copy: 'line' must keep its spaces */
-			char * tmp = char_filter( filt , ' ' );
+			char * tmp = char_filter( char_filter( filt , ' ' ) , '\t' );
+		if ( is_comment_line( tmp ) )
+			return __COMMENT;
 		if	( is_in_string ( tmp , "<" ) )
 			return __TITLE_O ;
-		else if ( is_in_string ( tmp , "#" ) )
-			return __COMMENT;
 		else if ( is_in_string ( tmp , ">" ) ) 
 			return __TITLE_C ;
 		else if ( ( is_in_string( tmp , "::" ) ) && ( is_in_string( tmp , "=" ) ) )
@@ -133,10 +144,10 @@ _gim_flag	prsr_lexical_class::scan_line	( char * line ) {
 			return __BLANK;
 		char filt[ PRSR_MAX_LINE ];
 			snprintf( filt , sizeof( filt ) , "%s" , line );	/* a copy: 'line' must keep its spaces */
-			char * tmp = char_filter( filt , ' ' );
-		if ( is_in_string ( tmp , "#" ) )
+			char * tmp = char_filter( char_filter( filt , ' ' ) , '\t' );
+		if ( is_comment_line( tmp ) )
 			return __COMMENT;
-		else if	( is_in_string ( tmp , "<" ) )
+		if	( is_in_string ( tmp , "<" ) )
 			return __TITLE_O ;
 		else if ( is_in_string ( tmp , ">" ) )
 			return __TITLE_C ;
@@ -339,6 +350,10 @@ void	prsr_lexical_class::scan_lex_type( const char * filename ) {
 	if ( tmpfp ) {
 		while ( ( ! feof ( tmpfp ) ) && ( lex_type == __LEX_UNKNOWN )  ) {
 			line = get_line ( tmpfp );
+			/* the comments do not tell the lexicon: a "[" in a comment made a Lex B file be read as Lex A */
+			char * hash = strchr( line , '#' );
+			if ( hash != NULL )
+				*hash = '\0';
 			if ( is_in_string ( line , "<" ) )
 				title = __GIM_YES;
 			if ( title == __GIM_YES ) {

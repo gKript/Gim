@@ -1,7 +1,7 @@
 /***************************************************************************
  *            gim_gkmake.h
  *
- *  Sunday 06-12-2026 22:33:32
+ *  Sunday 06-12-2026 22:37:58
  *  Copyright (C) 2006-2026 gKript.org
  *  gkmake version : 0.9
  *  asyntote@gkript.org
@@ -36,9 +36,9 @@
 #define	GIM_GKMAKE_VERSIONING
 
    #define GIM_AUTHOR                       "gKript.org"
-   #define GIM_GKMAKE_TOTAL_BUILD           1825
-   #define GIM_GKMAKE_BUILD                 1625
-   #define GIM_GKMAKE_LAST_BUILD            "Sunday 06-12-2026 22:33:32"
+   #define GIM_GKMAKE_TOTAL_BUILD           1829
+   #define GIM_GKMAKE_BUILD                 1629
+   #define GIM_GKMAKE_LAST_BUILD            "Sunday 06-12-2026 22:37:58"
    #define GIM_GKMAKE_RELEASE               "0.9"
 
 #endif
