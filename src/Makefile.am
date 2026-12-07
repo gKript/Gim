@@ -26,6 +26,9 @@ libgim_a_SOURCES = \
 	gim_enhanced.cc    \
 	gim_environment.cc    \
 	gim_error.cc    \
+	gim_expr.cc    \
+	gim_gks.cc    \
+	gim_process.cc    \
 	gim_queue.cc    \
 	gim_ai_train.cc    \
 	gim_rpi_gpio.cc    \

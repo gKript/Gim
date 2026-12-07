@@ -749,3 +749,7 @@ dl.reflist {
 }
 /* exception: rounded like the other boxes */
 dl.exception { border-radius: var(--pg-radius); }
+
+/* Graphviz graphs sit in an iframe: if its colour scheme differs from the one of the SVG (light), the
+   browser paints the frame white on the dark theme. With the same scheme it stays transparent. */
+iframe[src$=".svg"] { color-scheme: light; background: transparent; }

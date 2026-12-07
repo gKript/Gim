@@ -181,6 +181,11 @@
 	int		gim_win_cpu_info( int index , char * name , char * vendor , float * mhz , int * family , int * model , int * stepping );
 	int		gim_win_mem_info( unsigned long long * total , unsigned long long * avail );
 	int		gim_win_cache_kb( void );
+
+	/* ---- other programs (used by gim_process_obj) ----------------------- */
+	/* 0 exited (see code), 1 not started, 2 stopped, 3 command line too long, 4 .bat or .cmd */
+	int		gim_win_spawn( char * const argv[] , void ( * chunk )( const char * , size_t , void * ) , void * data ,
+						   int ( * must_stop )( void * ) , int * code );
 	char *	strcasestr( const char * haystack , const char * needle );
 
 	/* ---- getopt (short options, GNU-like argument permutation) ----------- */

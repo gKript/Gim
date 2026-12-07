@@ -121,6 +121,14 @@
 				\param	fmt	the format
 			*/
 			void				set_format( const char * fmt , ... );
+			/*! As set_format(), with the arguments already in a va_list: for functions with a variable number of arguments. */
+			void				set_vformat( const char * fmt , va_list ap );
+			/*! Reads the whole text as a decimal integer, with the rules of to_int().
+				\return	__GIM_OK with the value in out; __GIM_NOT_OK, and out unchanged, when the text is not one or is out of range */
+			_gim_flag			parse_int( _gim_Llong & out );
+			/*! Reads the whole text as a decimal number, with the rules of to_float().
+				\return	__GIM_OK with the value in out; __GIM_NOT_OK, and out unchanged, when the text is not one or is too large */
+			_gim_flag			parse_float( double & out );
 			/*! Replaces the text with a decimal integer. \param v the number */
 			void				set_int( _gim_Llong v );
 			/*! Replaces the text with a number, written with %g. \param v the number */
@@ -301,7 +309,7 @@
 	|---------|---------|
 	| Set and read | set(), c_str(), size(), length(), capacity(), empty(), clean(), reserve() |
 	| Append and format | cat(), cat_format(), set_format() |
-	| Numbers | set_int(), set_float(), to_int(), to_float() |
+	| Numbers | set_int(), set_float(), to_int(), to_float(), parse_int(), parse_float() |
 	| Characters | at(), insert(), erase(), substr() |
 	| Spaces and case | trim(), trim_left(), trim_right(), upper(), lower() |
 	| Replace | replace() |
@@ -324,7 +332,8 @@
 	| equal(), operator== , operator!= | __GIM_YES or __GIM_NO (operators return the same flags) |
 	| field() | __GIM_YES when the field exists, __GIM_NO otherwise |
 	| reserve() | __GIM_OK, or __GIM_NOT_OK when the memory is not available |
-	| to_int(), to_float() | the value read; 0 when the text does not start with a number |
+	| to_int(), to_float() | the value read; 0 both for a real 0 and for a text that is not a number (parse_int() tells them apart) |
+	| parse_int(), parse_float() | __GIM_OK with the value in the argument; __GIM_NOT_OK, and the argument unchanged, when the whole text is not a number or is out of range |
 
 	\section	gimdoc_string_pointers	Pointers into the text
 
@@ -347,7 +356,30 @@
 	- to_int() and to_float() stop at the first character that is not a digit, so "12abc" gives 12 and "abc" gives 0. They do
 	  not report an error: check the text before if it matters.
 	- A text lives in the heap: many small texts cost more than a few large ones. Reuse a text with clean() instead of creating a new one.
-	- The class is not yet tested on a build: see the status of the class in SYNC/TODO_GIM.md before depending on it.
+	- The class is tested by test/gim_string_test.cc (115 checks).
+
+	\section	gimdoc_string_numbers	Reading numbers
+
+	to_int() and to_float() are for when a wrong text can be ignored. parse_int() and parse_float() are for input that must
+	be checked: they accept only a text that is a whole number, and they leave the output unchanged when they refuse it.
+
+	\code{.cpp}
+	_gim_string input( "12abc" );
+	_gim_Llong n = 7;
+	input.to_int();                       // 12: stops at the "a", no error
+	if ( input.parse_int( n ) != __GIM_OK )
+		input.clean();                    // refused: n is still 7
+	_gim_string zero( "0" );
+	zero.parse_int( n );                  // __GIM_OK, n is 0
+	_gim_string half( "-3.5" );
+	double d = 0;
+	half.parse_float( d );                // __GIM_OK, d is -3.5
+	_gim_string exponent( "1e3" );
+	exponent.parse_float( d );            // __GIM_NOT_OK: no exponents, d still -3.5
+	\endcode
+
+	parse_int() refuses a text out of the range of a 64 bit integer, and parse_float() one that is too large for a double.
+	Both accept an optional sign; neither accepts spaces around the number.
 */
 
 

@@ -60,6 +60,10 @@
 	- \subpage	gimdoc_start
 	- \subpage	gimdoc_language
 
+	\section	gimdoc_home_scripting	Scripts and expressions
+
+	- \subpage	gimdoc_scripting
+
 	\section	gimdoc_home_classes	The library
 
 	- \subpage	gimdoc_classes
@@ -248,6 +252,20 @@
 */
 
 
+/*!	\page	gimdoc_scripting	Scripting
+
+	Driving a program with a text: a script of commands, or a single formula.
+
+	| Page | What it is | Class |
+	|------|------------|-------|
+	| \ref gimdoc_gks | the script language of Gim on the PC: variables, if, while and the commands of the program; run by \c gimshell | \ref gim_gks_obj |
+	| \ref gimdoc_expr | formulas and conditions: numbers, texts, comparisons, logic, variables, functions; the scripts use them | \ref gim_expr_obj, \ref gim_value_obj |
+
+	- \subpage	gimdoc_gks
+	- \subpage	gimdoc_expr
+*/
+
+
 /*!	\page	gimdoc_classes_data	Data classes
 
 	\tableofcontents
@@ -272,6 +290,9 @@
 	A light database of tables, fields and records. Scripts are described in \ref gimdoc_files_gdbs, the
 	interactive use in \ref gimdoc_tool_gimshell. Reference: \ref gim_db_obj
 	- \subpage	gimdoc_db
+
+	\section	gimdoc_data_expr	Expressions and scripts
+	The classes gim_expr_obj and gim_gks_obj are described in \ref gimdoc_scripting.
 
 	\section	gimdoc_data_ascii	ASCII buffers
 	Reference: \ref gim_ascii_file_obj
@@ -664,7 +685,8 @@
 
 /*!	\page	gimdoc_tool_gimshell	gimshell
 
-	Interactive shell for the Gim databases. It starts without arguments and reads commands until \c exit. Source: gim_shell/main.cc.
+	Interactive shell for the Gim databases. It starts without arguments and reads commands until \c exit; with the name
+	of a \ref gimdoc_gks "GKS script" it runs the script instead (see \ref gimdoc_gks_gimshell). Source: gim_shell/main.cc.
 
 	\section	gimdoc_gimshell_purpose	What it is for
 
@@ -708,6 +730,13 @@
 
 	The operators are  =  !=  <  <=  >  >= ; see \ref gimdoc_db_operators. \c delete and \c update need a \c where with at
 	least one condition. The help of the \c table command still lists only list and show.
+
+	\section	gimdoc_gimshell_script	Scripts
+	\verbatim
+	gimshell <script.gks> [arguments]       run a GKS script and leave
+	\endverbatim
+	The commands above are also the commands of the script, written in lower case; the arguments are \c $1, \c $2 ...
+	and \c $args. The exit code is the one given to \c exit, or 1 when the script fails. See \ref gimdoc_gks_gimshell.
 
 	\section	gimdoc_gimshell_db	The databases
 	A database created with \c db create is current until another one is chosen with \c db use. The script of \c db create

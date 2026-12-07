@@ -121,9 +121,23 @@ _gim_flag	gim_list_obj::del_item( _gim_Uint32 index ) {
 }
 
 
+void		gim_list_obj::clear( void ) {
+	_gim_list_item *	next = NULL;
+	for ( _gim_list_item * t = startlist ; t != NULL ; t = next ) {
+		next = t->nextitem;
+		gim_memory->Unlock_and_free( t );
+	}
+	startlist = NULL;
+	endlist = NULL;
+	currentlist = NULL;
+	savelist = NULL;
+	item_counter = 0;
+}
+
+
 void		gim_list_obj::destroy_list( void ) {
 	if ( startlist == NULL )
-		gim_error->Set( GIM_ERROR_WARNING , "gim_list_obj::destroy_list" , "The list is already empty." );
+		gim_error->Set( GIM_ERROR_MESSAGE , "gim_list_obj::destroy_list" , "The list is already empty." );
 	else {
 
 		_gim_list_item *	temp_item = startlist;

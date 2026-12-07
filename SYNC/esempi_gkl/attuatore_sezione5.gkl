@@ -1,0 +1,253 @@
+# Attuatore con finecorsa, pulsanti ed emergenza, nella sintassi della sezione 5 di GKL_PROGETTO.md.
+#
+# Regole usate (sezione 11 di GKL_PROGETTO.md):
+#  - "urgent" contiene solo operazioni sui pin (set, lock), eseguite dal gestore C dell'interrupt.
+#  - lock(pin, CAUSA) spegne il pin e lo blocca in un'unica operazione atomica del runtime.
+#    Il pin si riaccende solo quando tutte le sue cause sono state tolte con unlock(pin, CAUSA).
+#  - unlock() è ammesso solo nel codice differito, mai in "urgent", e non accende mai il pin.
+#  - set(pin, on) restituisce yes se ha scritto, no se il runtime l'ha rifiutato (pin bloccato).
+#  - fall e rise sono fronti elettrici, indipendenti da "low". press è logico (attivazione del pulsante).
+#  - Ogni richiesta di movimento passa da richiedi_movimento(): nessun comando salta l'inversione
+#    o allunga il tempo di corsa.
+
+# ---- hardware
+pin motore_av    = RC0  out
+pin motore_ind   = RC1  out
+pin fine_apre    = RB0  in  pullup low      # low = attivo a massa
+pin fine_chiude  = RB1  in  pullup low
+pin btn_apre     = RB2  in  pullup low
+pin btn_chiude   = RB3  in  pullup low
+pin emergenza    = RB4  in  pullup low
+pin btn_reset    = RB5  in  pullup low
+pin led_pronto   = RC2  out
+pin led_guasto   = RC3  out
+
+# ---- cause di blocco (una per bit nel runtime: al massimo 8)
+const C_EMERGENZA   = 1
+const C_TIMEOUT     = 2
+const C_FINE_APRE   = 3
+const C_FINE_CHIUDE = 4
+
+# ---- stati
+const FERMO      = 0
+const APRE       = 1
+const CHIUDE     = 2
+const APERTO     = 3
+const CHIUSO     = 4
+const INVERSIONE = 5
+const GUASTO     = 6
+
+const TEMPO_CORSA = 5000 ms
+const TEMPO_INV   = 200 ms
+# codici di guasto: il numero più alto è il più grave
+const CODICE_TIMEOUT   = 1
+const CODICE_EMERGENZA = 2
+
+var stato = FERMO
+var prossimo = APRE
+var movimenti = 0
+var guasto = 0
+
+# ---- emergenza: blocca entrambe le direzioni
+on fall emergenza urgent
+    lock(motore_av, motore_ind, C_EMERGENZA)
+    set(led_guasto, on)
+    raise EMERGENZA
+end
+
+on EMERGENZA
+    stop corsa
+    stop inversione
+    stato = GUASTO
+    segnala_guasto(CODICE_EMERGENZA)
+end
+
+# ---- finecorsa: bloccano solo la direzione che li ha raggiunti
+on fall fine_apre urgent
+    lock(motore_av, C_FINE_APRE)
+    raise FINE_APRE
+end
+
+on FINE_APRE
+    if stato == APRE then
+        stop corsa
+        stato = APERTO
+        set(led_pronto, on)
+    end
+end
+
+# Lo sblocco della direzione lo decide il finecorsa stesso, quando torna libero.
+on rise fine_apre
+    unlock(motore_av, C_FINE_APRE)
+end
+
+on fall fine_chiude urgent
+    lock(motore_ind, C_FINE_CHIUDE)
+    raise FINE_CHIUDE
+end
+
+on FINE_CHIUDE
+    if stato == CHIUDE then
+        stop corsa
+        stato = CHIUSO
+        set(led_pronto, on)
+    end
+end
+
+on rise fine_chiude
+    unlock(motore_ind, C_FINE_CHIUDE)
+end
+
+# ---- pulsanti e seriale: tutti passano da richiedi_movimento()
+on press btn_apre debounce 30 ms
+    richiedi_movimento(APRE)
+end
+
+on press btn_chiude debounce 30 ms
+    richiedi_movimento(CHIUDE)
+end
+
+on uart line cmd
+    if cmd.word == "APRI"   then richiedi_movimento(APRE)
+    if cmd.word == "CHIUDI" then richiedi_movimento(CHIUDE)
+    if cmd.word == "STOP"   then stop_manuale()
+    if cmd.word == "STATO"  then send("STATO=", stato, " GUASTO=", guasto, " MOV=", movimenti)
+end
+
+# Il ripristino toglie solo le cause di guasto. I blocchi dei finecorsa restano finché il finecorsa è attivo.
+on press btn_reset debounce 30 ms
+    if stato == GUASTO and attivo(emergenza) == no then
+        guasto = 0
+        set(led_guasto, off)
+        stato = FERMO
+        unlock(motore_av, motore_ind, C_EMERGENZA)
+        unlock(motore_av, motore_ind, C_TIMEOUT)
+    end
+end
+
+# ---- timer
+timer corsa
+timer inversione
+
+on timeout corsa
+    if stato == APRE or stato == CHIUDE then
+        lock(motore_av, motore_ind, C_TIMEOUT)
+        segnala_guasto(CODICE_TIMEOUT)
+        stato = GUASTO
+        set(led_guasto, on)
+    end
+end
+
+on timeout inversione
+    if stato == INVERSIONE then
+        if prossimo == APRE then
+            avvia_apre()
+        else
+            avvia_chiude()
+        end
+    end
+end
+
+# ---- transizioni di movimento
+# Unico ingresso per pulsanti e seriale.
+func richiedi_movimento(dir)
+    if stato == GUASTO then return
+    if stato == INVERSIONE then return                  # durante l'inversione le richieste si ignorano
+    if stato == APRE and dir == APRE then return        # già in moto: non riavviare il timer di corsa
+    if stato == CHIUDE and dir == CHIUDE then return
+    if stato == APRE and dir == CHIUDE then
+        inverti(CHIUDE)
+        return
+    end
+    if stato == CHIUDE and dir == APRE then
+        inverti(APRE)
+        return
+    end
+    if dir == APRE then
+        avvia_apre()
+    else
+        avvia_chiude()
+    end
+end
+
+func inverti(dir)
+    ferma()
+    stop corsa
+    prossimo = dir
+    stato = INVERSIONE
+    start inversione for TEMPO_INV
+end
+
+# STOP non cancella un guasto: il guasto si toglie solo con btn_reset.
+func stop_manuale()
+    ferma()
+    stop corsa
+    stop inversione
+    if stato != GUASTO then stato = FERMO
+end
+
+func ferma()
+    set(motore_av, off)
+    set(motore_ind, off)
+end
+
+# Tiene il codice più grave, qualunque sia l'ordine in cui arrivano i guasti.
+func segnala_guasto(codice)
+    if codice > guasto then guasto = codice
+end
+
+# avvia_apre() e avvia_chiude() si chiamano solo da richiedi_movimento() e dal timeout di inversione.
+# Il controllo del finecorsa tiene coerente lo stato. Il risultato di set() dice se il motore è
+# partito davvero: il runtime lo verifica nello stesso istante della scrittura.
+func avvia_apre()
+    if attivo(fine_apre) == yes then
+        stato = APERTO
+        set(led_pronto, on)
+        return
+    end
+    set(motore_ind, off)
+    if set(motore_av, on) == no then return
+    movimenti = movimenti + 1
+    stato = APRE
+    set(led_pronto, off)
+    start corsa for TEMPO_CORSA
+end
+
+func avvia_chiude()
+    if attivo(fine_chiude) == yes then
+        stato = CHIUSO
+        set(led_pronto, on)
+        return
+    end
+    set(motore_av, off)
+    if set(motore_ind, on) == no then return
+    movimenti = movimenti + 1
+    stato = CHIUDE
+    set(led_pronto, off)
+    start corsa for TEMPO_CORSA
+end
+
+# ---- avvio: stato e blocchi letti dai pin (all'avvio non arrivano fronti)
+on start
+    ferma()
+    if attivo(fine_apre) == yes then lock(motore_av, C_FINE_APRE)
+    if attivo(fine_chiude) == yes then lock(motore_ind, C_FINE_CHIUDE)
+    if attivo(emergenza) == yes then
+        lock(motore_av, motore_ind, C_EMERGENZA)
+        stato = GUASTO
+        segnala_guasto(CODICE_EMERGENZA)
+        set(led_guasto, on)
+    else
+        if attivo(fine_chiude) == yes then
+            stato = CHIUSO
+            set(led_pronto, on)
+        else
+            if attivo(fine_apre) == yes then
+                stato = APERTO
+                set(led_pronto, on)
+            else
+                stato = FERMO
+            end
+        end
+    end
+end

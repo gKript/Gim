@@ -31,7 +31,7 @@
 // Gim is developed with Anjuta version 1.2.4  - 3.18.2
 //
 
-/* REWRITTEN 2026-11-27. NOT COMPILED: verify with test/gim_string_test.cc before relying on it.
+/* REWRITTEN 2026-11-27. Test: test/gim_string_test.cc.
    Memory: the buffer comes from gim_memory. A new buffer is unlocked at once: the default lock of the
    configuration is LOCKED, and gim_memory::Free() refuses to free a locked buffer allocated by the caller
    OTHER, so without the unlock the buffer would never be freed. */
@@ -44,6 +44,7 @@
 */
 
 #include <limits.h>
+#include <float.h>
 #include "../include/gim_string.h"
 
 
@@ -243,20 +244,28 @@ void gim_string_obj::cat_format( const char * fmt , ... ) {
 
 
 void gim_string_obj::set_format( const char * fmt , ... ) {
-	if ( fmt == NULL )
-		return;
 	va_list ap;
 	va_start( ap , fmt );
-	int n = vsnprintf( NULL , 0 , fmt , ap );
+	set_vformat( fmt , ap );
 	va_end( ap );
+}
+
+
+void gim_string_obj::set_vformat( const char * fmt , va_list ap ) {
+	if ( fmt == NULL )
+		return;
+	va_list again;
+	va_copy( again , ap );
+	int n = vsnprintf( NULL , 0 , fmt , again );
+	va_end( again );
 	if ( n < 0 )
 		return;
 	gim_string_obj tmp;
 	if ( tmp.grow( (_gim_Uint32) n ) != __GIM_OK )
 		return;
-	va_start( ap , fmt );
-	vsnprintf( tmp.str , (size_t) n + 1 , fmt , ap );
-	va_end( ap );
+	va_copy( again , ap );
+	vsnprintf( tmp.str , (size_t) n + 1 , fmt , again );
+	va_end( again );
 	tmp.len = (_gim_Uint32) n;
 	set( tmp.text() );
 }
@@ -280,6 +289,12 @@ void gim_string_obj::set_float( double v ) {
    out of the range of _gim_Llong. Written by hand: strtoll() skips the spaces and stops at the first bad character
    (so "12abc" gives 12), and no Gim class converts numbers. */
 _gim_Llong gim_string_obj::to_int( void ) {
+	_gim_Llong v = 0;
+	return ( parse_int( v ) == __GIM_OK ) ? v : 0;
+}
+
+
+_gim_flag gim_string_obj::parse_int( _gim_Llong & out ) {
 	const char * s = text();
 	bool neg = false;
 	if ( ( *s == '+' ) || ( *s == '-' ) ) {
@@ -287,17 +302,18 @@ _gim_Llong gim_string_obj::to_int( void ) {
 		s++;
 	}
 	if ( *s == '\0' )
-		return 0;
+		return __GIM_NOT_OK;
 	_gim_Llong v = 0;
 	for ( ; *s ; s++ ) {
 		if ( ( *s < '0' ) || ( *s > '9' ) )
-			return 0;
+			return __GIM_NOT_OK;
 		int d = *s - '0';
 		if ( v > ( LLONG_MAX - d ) / 10 )
-			return 0;
+			return __GIM_NOT_OK;
 		v = v * 10 + d;
 	}
-	return neg ? -v : v;
+	out = neg ? -v : v;
+	return __GIM_OK;
 }
 
 
@@ -306,6 +322,12 @@ _gim_Llong gim_string_obj::to_int( void ) {
    the language of the system (strtod() would read the decimal comma of an Italian locale). Written by hand, for the same
    reasons as to_int(). The fraction is accumulated digit by digit: exact for ordinary numbers, not for every decimal. */
 double gim_string_obj::to_float( void ) {
+	double v = 0.0;
+	return ( parse_float( v ) == __GIM_OK ) ? v : 0.0;
+}
+
+
+_gim_flag gim_string_obj::parse_float( double & out ) {
 	const char * s = text();
 	bool neg = false;
 	if ( ( *s == '+' ) || ( *s == '-' ) ) {
@@ -319,12 +341,12 @@ double gim_string_obj::to_float( void ) {
 	for ( ; *s ; s++ ) {
 		if ( *s == '.' ) {
 			if ( point )
-				return 0.0;
+				return __GIM_NOT_OK;
 			point = true;
 			continue;
 		}
 		if ( ( *s < '0' ) || ( *s > '9' ) )
-			return 0.0;
+			return __GIM_NOT_OK;
 		digits++;
 		int d = *s - '0';
 		if ( point ) {
@@ -334,9 +356,10 @@ double gim_string_obj::to_float( void ) {
 		else
 			v = v * 10.0 + d;
 	}
-	if ( digits == 0 )
-		return 0.0;
-	return neg ? -v : v;
+	if ( ( digits == 0 ) || ( v > DBL_MAX ) )
+		return __GIM_NOT_OK;
+	out = neg ? -v : v;
+	return __GIM_OK;
 }
 
 

@@ -46,7 +46,7 @@ static int  build_dir_quiet = 0;		//!< 1 with -q: the status report says it, not
 #define GKM_EXIT_OK				0	/* build and documentation done, no warnings */
 #define GKM_EXIT_BUILD_FAILED	1	/* configure, compile, link or install failed */
 #define GKM_EXIT_DOC_FAILED		2	/* the documentation failed (Doxygen, Graphviz) */
-#define GKM_EXIT_WARNINGS		6	/* the build is done, but it printed warnings */
+#define GKM_EXIT_WARNINGS		6	/* build or documentation done, but they printed warnings */
 #define GKM_EXIT_NOT_CONFIGURED	3	/* nothing to build here: no CMakeLists.txt and no Makefile */
 #define GKM_EXIT_TOOL_MISSING		4	/* a tool that the build needs is not in the PATH (cmake, doxygen) */
 #define GKM_EXIT_INTERRUPTED	5	/* the build was interrupted (Ctrl+C, or killed by a signal) */
@@ -1410,8 +1410,13 @@ int main( int argc , char *argv[] ) {
 				exit( build_was_interrupted( configure_status ) ? GKM_EXIT_INTERRUPTED : GKM_EXIT_BUILD_FAILED );
 			}
 		}
-		if ( use_cmake )
-			sprintf( command , "%s" , cmake_build_cmd() );
+		if ( use_cmake ) {
+			/* -g TARGET builds that CMake target only; without -g, the default target */
+			if ( make_target[ 0 ] )
+				snprintf( command , sizeof( command ) , "%s --target \"%s\"" , cmake_build_cmd() , make_target );
+			else
+				snprintf( command , sizeof( command ) , "%s" , cmake_build_cmd() );
+		}
 		else {
 			ensure_build_dir();
 			/* -g TARGET runs that target of the Makefile (make TARGET BUILD_DIR=...); without -g, the default target */
@@ -1508,8 +1513,17 @@ int main( int argc , char *argv[] ) {
 								if ( feedback == GKM_EXIT_OK )
 									feedback = GKM_EXIT_TOOL_MISSING;
 							}
-							else if ( system( doc_cmd ) && ( feedback == GKM_EXIT_OK ) )
-								feedback = GKM_EXIT_DOC_FAILED;
+							else {
+								/* read like the build output, so that Doxygen warnings count in the exit code */
+								int doc_warnings = 0 , doc_interrupted = 0;
+								int doc_status = run_build( doc_cmd , &doc_warnings , &doc_interrupted );
+								if ( doc_status != 0 ) {
+									if ( ( feedback == GKM_EXIT_OK ) || ( feedback == GKM_EXIT_WARNINGS ) )
+										feedback = ( doc_interrupted || build_was_interrupted( doc_status ) ) ? GKM_EXIT_INTERRUPTED : GKM_EXIT_DOC_FAILED;
+								}
+								else if ( doc_warnings && ( feedback == GKM_EXIT_OK ) )
+									feedback = GKM_EXIT_WARNINGS;
+							}
 						chdir( cur_path );
 					}
 				}

@@ -19,6 +19,9 @@ if exist html rmdir /S /Q html
 
 copy /Y ..\gim_gkfp\gkfp.cc . >nul 2>&1
 
+rem The version shown in the pages is GIM_VERSION of include\gim_version.h (PROJECT_NUMBER in the Doxyfile)
+for /f "tokens=2,3" %%a in ('findstr /c:"GIM_VERSION" ..\include\gim_version.h') do if "%%a"=="GIM_VERSION" set "GIM_DOC_VERSION=%%~b"
+
 doxygen Doxyfile
 if errorlevel 1 (
 	echo Doxygen failed.
@@ -26,7 +29,7 @@ if errorlevel 1 (
 )
 
 copy /Y *.png html\ >nul
-copy /Y *.gif html\ >nul
+if exist *.gif copy /Y *.gif html\ >nul
 copy /Y *.conf html\ >nul
 copy /Y *.gkk html\ >nul
 copy /Y *.cc html\ >nul

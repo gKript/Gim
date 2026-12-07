@@ -1,5 +1,16 @@
 cmake_minimum_required(VERSION 3.16)
-project(gim VERSION 2.9.2 LANGUAGES C CXX)
+
+# The version has one source: GIM_VERSION in include/gim_version.h ("3.0-1" becomes 3.0.1 here).
+# CMAKE_CURRENT_SOURCE_DIR, because GimUI adds this folder as a subdirectory of its own build.
+set(GIM_VERSION_FILE "${CMAKE_CURRENT_SOURCE_DIR}/include/gim_version.h")
+file(STRINGS "${GIM_VERSION_FILE}" gim_version_line REGEX "#define[ \t]+GIM_VERSION[ \t]+\"")
+if(NOT gim_version_line MATCHES "\"([0-9]+)\\.([0-9]+)-([0-9]+)\"")
+	message(FATAL_ERROR "GIM_VERSION \"major.minor-patch\" not found in ${GIM_VERSION_FILE}")
+endif()
+project(gim VERSION ${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3} LANGUAGES C CXX)
+# a new version in the header runs the configuration again
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${GIM_VERSION_FILE}")
+message(STATUS "Gim version ${PROJECT_VERSION}")
 
 option(GIM_BUILD_TOOLS "Build gim command line tools (gkdp, gkfp, gimshell, ...)" ON)
 
@@ -19,7 +30,8 @@ set(GIM_SOURCES
 	gim_log.cc gim_md5.cc gim_memory.cc gim_private_key.cc gim_sha1.cc
 	gim_sha256.cc gim_sha512.cc gim_signal.cc gim_string.cc gim_tokenizer.cc gim_time.cc
 	gim_version.cc gim_list.cc gim_picgim.cc gim_getopt.cc gim_ascii_buffer.cc
-	gim_mersennetwister.cc gim_ai_train.cc gim_serial.cc gim_rpi_gpio.cc gim_thread.cc gim_queue.cc)
+	gim_mersennetwister.cc gim_ai_train.cc gim_serial.cc gim_rpi_gpio.cc gim_thread.cc gim_queue.cc
+	gim_expr.cc gim_gks.cc gim_process.cc)
 if(WIN32)
 	list(APPEND GIM_SOURCES gim_platform_win32.cc)
 endif()

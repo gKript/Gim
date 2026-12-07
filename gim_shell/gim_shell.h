@@ -63,5 +63,8 @@
 	int gim_sh_tokenize( char * line , char ** argv , int max_args );
 	// executes one command line (modified in place), returns a GIM_SH_CMD_* code
 	int gim_sh_execute( char * line );
-		
+	// runs a GKS script with the commands of the shell; argv are the arguments of the script
+	// returns the exit code of the script, 1 if it fails
+	int gim_sh_run_script( const char * path , int argc , char ** argv );
+
 #endif // _GIM_SHELL_H_

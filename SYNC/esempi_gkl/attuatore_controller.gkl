@@ -1,0 +1,568 @@
+'==========================================================
+' GKL - GENERAL KERNEL LANGUAGE
+' Example: Automatic Actuator Controller
+' Target: PIC18F / PIC-GIM
+'==========================================================
+
+PROGRAM ActuatorController
+
+'----------------------------------------------------------
+' HARDWARE ABSTRACTION
+'----------------------------------------------------------
+
+DEVICE PIC18F
+
+CLOCK 16 MHz
+
+IMPORT PICGIM.GPIO
+IMPORT PICGIM.TIMER
+IMPORT PICGIM.UART
+IMPORT PICGIM.INTERRUPT
+
+
+'----------------------------------------------------------
+' LOGICAL PIN DEFINITIONS
+'----------------------------------------------------------
+
+PIN MotorForward AS OUTPUT
+PIN MotorReverse AS OUTPUT
+
+PIN LimitOpen    AS INPUT PULLUP
+PIN LimitClosed  AS INPUT PULLUP
+
+PIN ButtonOpen   AS INPUT PULLUP
+PIN ButtonClose  AS INPUT PULLUP
+
+PIN Emergency    AS INPUT PULLUP
+
+PIN LedReady     AS OUTPUT
+PIN LedFault     AS OUTPUT
+
+
+'----------------------------------------------------------
+' PHYSICAL PIN MAPPING
+'----------------------------------------------------------
+
+MAP MotorForward TO RC0
+MAP MotorReverse TO RC1
+
+MAP LimitOpen    TO RB0
+MAP LimitClosed  TO RB1
+
+MAP ButtonOpen   TO RB2
+MAP ButtonClose  TO RB3
+
+MAP Emergency    TO RB4
+
+MAP LedReady     TO RC2
+MAP LedFault     TO RC3
+
+
+'----------------------------------------------------------
+' LOGICAL PIN BEHAVIOUR
+'----------------------------------------------------------
+
+CONFIG LimitOpen   ACTIVE LOW
+CONFIG LimitClosed ACTIVE LOW
+
+CONFIG ButtonOpen  ACTIVE LOW
+CONFIG ButtonClose ACTIVE LOW
+
+CONFIG Emergency   ACTIVE LOW
+
+CONFIG MotorForward ACTIVE HIGH
+CONFIG MotorReverse ACTIVE HIGH
+
+CONFIG LedReady ACTIVE HIGH
+CONFIG LedFault ACTIVE HIGH
+
+
+'----------------------------------------------------------
+' VARIABLES
+'----------------------------------------------------------
+
+DIM MovementCount AS U32 = 0
+DIM FaultCode     AS U8  = 0
+
+CONST MAX_TRAVEL_TIME = 5000 MS
+CONST REVERSE_DELAY   = 200 MS
+
+
+'----------------------------------------------------------
+' EVENTS
+'----------------------------------------------------------
+
+EVENT OpenRequest
+EVENT CloseRequest
+
+EVENT OpenReached
+EVENT ClosedReached
+
+EVENT EmergencyStop
+EVENT TravelTimeout
+
+EVENT ResetRequest
+
+EVENT QUEUE SIZE 16
+EVENT QUEUE OVERFLOW = FAULT
+
+
+'----------------------------------------------------------
+' TIMERS
+'----------------------------------------------------------
+
+TIMER TravelTimer AS ONESHOT
+TIMER ReverseTimer AS ONESHOT
+
+
+'----------------------------------------------------------
+' INTERRUPTS
+'----------------------------------------------------------
+
+INTERRUPT ON Emergency FALLING
+
+    ' Operazione immediata di sicurezza
+    FAST OFF MotorForward
+    FAST OFF MotorReverse
+
+    RAISE EmergencyStop
+
+END INTERRUPT
+
+
+INTERRUPT ON LimitOpen FALLING
+
+    RAISE OpenReached
+
+END INTERRUPT
+
+
+INTERRUPT ON LimitClosed FALLING
+
+    RAISE ClosedReached
+
+END INTERRUPT
+
+
+'----------------------------------------------------------
+' INPUT EVENTS
+'----------------------------------------------------------
+
+ON ButtonOpen PRESSED DEBOUNCE 30 MS
+
+    RAISE OpenRequest
+
+END ON
+
+
+ON ButtonClose PRESSED DEBOUNCE 30 MS
+
+    RAISE CloseRequest
+
+END ON
+
+
+'----------------------------------------------------------
+' MOTOR CONTROL
+'----------------------------------------------------------
+
+SUB StopMotor()
+
+    OFF MotorForward
+    OFF MotorReverse
+
+END SUB
+
+
+SUB StartOpening()
+
+    OFF MotorReverse
+    ON MotorForward
+
+END SUB
+
+
+SUB StartClosing()
+
+    OFF MotorForward
+    ON MotorReverse
+
+END SUB
+
+
+'----------------------------------------------------------
+' MAIN STATE MACHINE
+'----------------------------------------------------------
+
+STATE MACHINE Actuator
+
+    INITIAL STATE INIT
+
+
+    '======================================================
+    STATE INIT
+    '======================================================
+
+        ON ENTER
+
+            CALL StopMotor()
+
+            OFF LedReady
+            OFF LedFault
+
+            IF Emergency = ACTIVE THEN
+
+                FaultCode = 1
+                GOTO FAULT
+
+            ELSEIF LimitClosed = ACTIVE THEN
+
+                GOTO CLOSED
+
+            ELSEIF LimitOpen = ACTIVE THEN
+
+                GOTO OPENED
+
+            ELSE
+
+                GOTO IDLE
+
+            END IF
+
+        END ON
+
+    END STATE
+
+
+    '======================================================
+    STATE IDLE
+    '======================================================
+
+        ON ENTER
+
+            CALL StopMotor()
+
+            ON LedReady
+
+        END ON
+
+
+        ON OpenRequest
+
+            IF LimitOpen = INACTIVE THEN
+                GOTO OPENING
+            END IF
+
+        END ON
+
+
+        ON CloseRequest
+
+            IF LimitClosed = INACTIVE THEN
+                GOTO CLOSING
+            END IF
+
+        END ON
+
+    END STATE
+
+
+    '======================================================
+    STATE OPENING
+    '======================================================
+
+        ON ENTER
+
+            OFF LedReady
+
+            MovementCount = MovementCount + 1
+
+            CALL StartOpening()
+
+            START TravelTimer FOR MAX_TRAVEL_TIME
+
+        END ON
+
+
+        ON OpenReached
+
+            GOTO OPENED
+
+        END ON
+
+
+        ON CloseRequest
+
+            GOTO REVERSING_TO_CLOSE
+
+        END ON
+
+
+        ON TravelTimeout
+
+            FaultCode = 2
+            GOTO FAULT
+
+        END ON
+
+
+        ON EXIT
+
+            STOP TravelTimer
+            CALL StopMotor()
+
+        END ON
+
+    END STATE
+
+
+    '======================================================
+    STATE CLOSING
+    '======================================================
+
+        ON ENTER
+
+            OFF LedReady
+
+            MovementCount = MovementCount + 1
+
+            CALL StartClosing()
+
+            START TravelTimer FOR MAX_TRAVEL_TIME
+
+        END ON
+
+
+        ON ClosedReached
+
+            GOTO CLOSED
+
+        END ON
+
+
+        ON OpenRequest
+
+            GOTO REVERSING_TO_OPEN
+
+        END ON
+
+
+        ON TravelTimeout
+
+            FaultCode = 3
+            GOTO FAULT
+
+        END ON
+
+
+        ON EXIT
+
+            STOP TravelTimer
+            CALL StopMotor()
+
+        END ON
+
+    END STATE
+
+
+    '======================================================
+    STATE REVERSING_TO_OPEN
+    '======================================================
+
+        ON ENTER
+
+            CALL StopMotor()
+
+            START ReverseTimer FOR REVERSE_DELAY
+
+        END ON
+
+
+        ON ReverseTimer.EXPIRED
+
+            GOTO OPENING
+
+        END ON
+
+
+        ON EXIT
+
+            STOP ReverseTimer
+
+        END ON
+
+    END STATE
+
+
+    '======================================================
+    STATE REVERSING_TO_CLOSE
+    '======================================================
+
+        ON ENTER
+
+            CALL StopMotor()
+
+            START ReverseTimer FOR REVERSE_DELAY
+
+        END ON
+
+
+        ON ReverseTimer.EXPIRED
+
+            GOTO CLOSING
+
+        END ON
+
+
+        ON EXIT
+
+            STOP ReverseTimer
+
+        END ON
+
+    END STATE
+
+
+    '======================================================
+    STATE OPENED
+    '======================================================
+
+        ON ENTER
+
+            CALL StopMotor()
+
+            ON LedReady
+
+            UART.PRINT "ACTUATOR OPENED"
+
+        END ON
+
+
+        ON CloseRequest
+
+            GOTO CLOSING
+
+        END ON
+
+    END STATE
+
+
+    '======================================================
+    STATE CLOSED
+    '======================================================
+
+        ON ENTER
+
+            CALL StopMotor()
+
+            ON LedReady
+
+            UART.PRINT "ACTUATOR CLOSED"
+
+        END ON
+
+
+        ON OpenRequest
+
+            GOTO OPENING
+
+        END ON
+
+    END STATE
+
+
+    '======================================================
+    STATE FAULT
+    '======================================================
+
+        ON ENTER
+
+            CALL StopMotor()
+
+            OFF LedReady
+            ON LedFault
+
+            STOP TravelTimer
+            STOP ReverseTimer
+
+            UART.PRINT "FAULT:"
+            UART.PRINT FaultCode
+
+        END ON
+
+
+        ON ResetRequest
+
+            IF Emergency = INACTIVE THEN
+
+                FaultCode = 0
+
+                OFF LedFault
+
+                GOTO INIT
+
+            END IF
+
+        END ON
+
+    END STATE
+
+
+    '======================================================
+    ' GLOBAL EVENTS
+    '======================================================
+
+    ON EmergencyStop FROM ANY STATE
+
+        FaultCode = 1
+
+        GOTO FAULT
+
+    END ON
+
+
+    ON TravelTimer.EXPIRED FROM ANY STATE
+
+        IF STATE = OPENING OR STATE = CLOSING THEN
+
+            RAISE TravelTimeout
+
+        END IF
+
+    END ON
+
+END STATE MACHINE
+
+
+'----------------------------------------------------------
+' INITIALIZATION
+'----------------------------------------------------------
+
+ON STARTUP
+
+    INITIALIZE GPIO
+    INITIALIZE TIMERS
+    INITIALIZE UART
+
+    CALL StopMotor()
+
+    ENABLE INTERRUPTS
+
+    START MACHINE Actuator
+
+END ON
+
+
+'----------------------------------------------------------
+' MAIN LOOP
+'----------------------------------------------------------
+
+MAIN LOOP
+
+    PROCESS EVENTS
+
+    IDLE CPU
+
+END LOOP
+
+END PROGRAM

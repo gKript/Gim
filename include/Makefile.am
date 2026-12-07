@@ -17,6 +17,9 @@ libgim_include_HEADERS = \
 	gim_doxygen.h           \
 	gim_environment.h           \
 	gim_error.h           \
+	gim_expr.h           \
+	gim_gks.h           \
+	gim_process.h           \
 	gim_queue.h    \
 	gim_ai_train.h    \
 	gim_rpi_gpio.h    \

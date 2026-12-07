@@ -74,6 +74,9 @@
 	#include "gim_picgim_GKH32.h"
 
 	#include "gim_file.h"
+	#include "gim_expr.h"
+	#include "gim_process.h"
+	#include "gim_gks.h"
 	#include "gim_mersennetwister.h"
 	#include "gim_private_key.h"
 	#include "gim_checksum.h"

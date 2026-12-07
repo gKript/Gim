@@ -24,6 +24,10 @@ Stato: aperto. Aggiornato 2026-11-22, dopo il commit f4494e9.
 
 ## Documentazione
 - [ ] Controllo Doxygen di ogni classe (presenza di \brief e dei metodi).
+- [ ] Pagine `gimdoc_expr` e `gimdoc_gks` (2026-12-07): primi grafici `\dot` del progetto (richiedono Graphviz). Grafici provati con `dot`, la documentazione generata non ancora vista.
+
+## Difetti trovati scrivendo la documentazione del GKS (2026-12-07)
+- [ ] `gimshell` con `db use <nome>` di un database che non esiste: oltre a "I cannot found the DB file" il log riceve un CRITICAL "gim_prsr_obj::Down(): No parser object defined". `Down()` viene chiamato su un parser mai creato: da correggere in `gim_db_obj::read()`.
 
 ## Altro
 - [x] gim_list: `del_item` non rinumerava gli indici, quindi dopo un delete e un add due elementi avevano lo stesso indice. Corretto 2026-11-26 (gli elementi dopo quello cancellato scalano di uno, come dice l'header). Test: `test/gim_list_test.cc`. Restano da sistemare: `seek` dichiarato `_gim_flag` ma ritorna `NULL`; `destroy_list` non azzera lo stato (oggi non raggiungibile: è privato e chiamato solo dal distruttore).
@@ -405,3 +409,20 @@ Letti nel sorgente (`src/gim_getopt.cc`, `include/gim_getopt.h`). Non corretti, 
 - [ ] `gim_assistant` non è in `Makefile.am` (solo CMake): la build Linux autotools e `dist` non lo includono.
 - [x] Commento in fondo a una riga: la chiave si perdeva alla lettura. Corretto in `scan_line`; test `test/gim_prsr_inline_comment_test.cc`.
 - [ ] Parser: un valore che contiene `#` viene tagliato lì, e `AddKey` lo accetta senza avvisare.
+
+## GKL (2026-12-07)
+
+- [ ] GKript Language: idea e domande aperte in `SYNC/GKL_PROGETTO.md`. Prossimo passo: 3 o 4 script di esempio veri.
+- [ ] `pack ... fog key` del GKS dipende dal modo B di `SYNC/CRITTOGRAFIA_PIANO.md` (le chiavi sono da rifare).
+- [ ] Capire chi crea `(null)asynt.gkk` nella cartella di lavoro (probabile `key::priv_path` NULL).
+
+## gimshell: segfault con uno script GDBS che non esiste (2026-12-07)
+- [ ] `db create <nome> <file che non c'è>` va in segfault dopo "gdbs_open(): File not found" e "gdbs_getline(): No open file": `init_from_gdbs()` prosegue senza file aperto. Dovrebbe uscire con errore. Visto su Ancarlo con la 3.0-1647.
+- [ ] Il limite di 19 parole per riga GDBS (`gdbs_tokenizer`) vuol dire al massimo 8 campi in un INSERT: da documentare o alzare.
+
+## gim_process (2026-12-07)
+- [ ] Compilare e provare su Linux (`posix_spawnp`).
+- [ ] `gkmake/main.cc` usa ancora `popen`/`system`: passarlo a `gim_process_obj` solo con un modo sicuro di tornare indietro (è l'unico strumento di build).
+- [ ] `gim_db.cc` `make_env`: `system("rm -rf ...")` da sostituire con `gim_directory_obj::remove_tree`.
+- [ ] GKS: `case`/`when` (chiesto e rimandato).
+

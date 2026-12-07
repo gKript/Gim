@@ -514,4 +514,146 @@ extern "C" int gim_win_cache_kb( void ) {
 	return best;
 }
 
+/* ------------------------------------------------------ other programs */
+
+/* Writes arg in the command line with the rules of the C runtime of Windows: returns the new length. */
+static size_t gim_win_quote( wchar_t * out , size_t at , const wchar_t * arg ) {
+	bool plain = *arg != 0 && wcspbrk( arg , L" \t\n\v\"" ) == NULL;
+	if ( at > 0 )
+		out[ at++ ] = L' ';
+	if ( plain ) {
+		while ( *arg )
+			out[ at++ ] = *arg++;
+		return at;
+	}
+	out[ at++ ] = L'"';
+	for ( ;; ) {
+		size_t slashes = 0;
+		while ( *arg == L'\\' ) {
+			arg++;
+			slashes++;
+		}
+		if ( *arg == 0 || *arg == L'"' )
+			slashes *= 2;				/* before a quote the backslashes are doubled */
+		while ( slashes-- )
+			out[ at++ ] = L'\\';
+		if ( *arg == 0 )
+			break;
+		if ( *arg == L'"' )
+			out[ at++ ] = L'\\';
+		out[ at++ ] = *arg++;
+	}
+	out[ at++ ] = L'"';
+	return at;
+}
+
+/* UTF-8, or the code page of the system for a text that is not UTF-8 (arguments of a main). To free(). */
+static wchar_t * gim_win_wide( const char * text ) {
+	UINT page = CP_UTF8;
+	int n = MultiByteToWideChar( page , MB_ERR_INVALID_CHARS , text , -1 , NULL , 0 );
+	if ( n <= 0 ) {
+		page = CP_ACP;
+		n = MultiByteToWideChar( page , 0 , text , -1 , NULL , 0 );
+	}
+	wchar_t * w = n > 0 ? (wchar_t *) malloc( n * sizeof( wchar_t ) ) : NULL;
+	if ( w != NULL )
+		MultiByteToWideChar( page , 0 , text , -1 , w , n );
+	return w;
+}
+
+extern "C" int gim_win_spawn( char * const argv[] , void ( * chunk )( const char * , size_t , void * ) , void * data ,
+							  int ( * must_stop )( void * ) , int * code ) {
+	size_t n = strlen( argv[ 0 ] );
+	while ( n > 0 && ( argv[ 0 ][ n - 1 ] == ' ' || argv[ 0 ][ n - 1 ] == '.' ) )
+		n--;
+	if ( n >= 4 && ( _strnicmp( argv[ 0 ] + n - 4 , ".bat" , 4 ) == 0 || _strnicmp( argv[ 0 ] + n - 4 , ".cmd" , 4 ) == 0 ) )
+		return 4;
+
+	static const size_t LINE_MAX_W = 32767;
+	wchar_t * line = (wchar_t *) malloc( LINE_MAX_W * sizeof( wchar_t ) );
+	if ( line == NULL )
+		return 1;
+	size_t at = 0;
+	for ( int i = 0 ; argv[ i ] != NULL ; i++ ) {
+		wchar_t * w = gim_win_wide( argv[ i ] );
+		if ( w == NULL || at + 2 * wcslen( w ) + 4 >= LINE_MAX_W ) {
+			int why = w == NULL ? 1 : 3;
+			free( w );
+			free( line );
+			return why;
+		}
+		at = gim_win_quote( line , at , w );
+		free( w );
+	}
+	line[ at ] = 0;
+
+	SECURITY_ATTRIBUTES sa = { sizeof( sa ) , NULL , TRUE };
+	HANDLE rd = NULL , wr = NULL;
+	if ( ! CreatePipe( &rd , &wr , &sa , 0 ) ) {
+		free( line );
+		return 1;
+	}
+	SetHandleInformation( rd , HANDLE_FLAG_INHERIT , 0 );
+	HANDLE none = CreateFileA( "NUL" , GENERIC_READ , FILE_SHARE_READ | FILE_SHARE_WRITE , &sa , OPEN_EXISTING , 0 , NULL );
+	STARTUPINFOW si;
+	PROCESS_INFORMATION pi;
+	memset( &si , 0 , sizeof( si ) );
+	si.cb = sizeof( si );
+	si.dwFlags = STARTF_USESTDHANDLES;
+	si.hStdInput = none;
+	si.hStdOutput = wr;
+	si.hStdError = wr;
+	/* a job: a stop kills the program and what it started (for example the compiler under gkmake) */
+	HANDLE job = CreateJobObjectA( NULL , NULL );
+	BOOL started = CreateProcessW( NULL , line , NULL , NULL , TRUE , CREATE_SUSPENDED , NULL , NULL , &si , &pi );
+	free( line );
+	CloseHandle( wr );
+	if ( none != INVALID_HANDLE_VALUE )
+		CloseHandle( none );
+	if ( ! started ) {
+		CloseHandle( rd );
+		if ( job != NULL )
+			CloseHandle( job );
+		return 1;
+	}
+	bool in_job = job != NULL && AssignProcessToJobObject( job , pi.hProcess );
+	ResumeThread( pi.hThread );
+
+	int result = 0;
+	bool ended = false;
+	for ( ;; ) {
+		if ( must_stop( data ) ) {
+			if ( in_job )
+				TerminateJobObject( job , 1 );
+			else
+				TerminateProcess( pi.hProcess , 1 );
+			result = 2;
+			break;
+		}
+		DWORD waiting = 0 , got = 0;
+		if ( ! PeekNamedPipe( rd , NULL , 0 , NULL , &waiting , NULL ) )
+			break;								/* every writer has closed */
+		if ( waiting > 0 ) {
+			char buffer[ 4096 ];
+			if ( ! ReadFile( rd , buffer , sizeof( buffer ) , &got , NULL ) || got == 0 )
+				break;
+			chunk( buffer , got , data );
+			continue;
+		}
+		if ( ended )
+			break;								/* the program ended and the pipe is empty */
+		ended = WaitForSingleObject( pi.hProcess , 20 ) == WAIT_OBJECT_0;
+	}
+	WaitForSingleObject( pi.hProcess , INFINITE );
+	DWORD out = 1;
+	GetExitCodeProcess( pi.hProcess , &out );
+	*code = (int) out;
+	CloseHandle( rd );
+	CloseHandle( pi.hThread );
+	CloseHandle( pi.hProcess );
+	if ( job != NULL )
+		CloseHandle( job );
+	return result;
+}
+
 #endif /* _WIN32 */

@@ -2,6 +2,38 @@
 
 Scritto per una nuova sessione che non ha memoria del lavoro precedente. Aggiornare alla fine di ogni sessione.
 
+## >>> 2026-12-07 notte (Ancarlo): liste, for e run nel GKS <<<
+
+- Liste (`GIM_VALUE_LIST`, `[..]`, `$l[i]`, `len`, `push`, `$l...`), `for`, `run`; `$args` di gimshell ora è una lista.
+- `gkmake` ok (build 126), `test/gim_gks_test.cc` verde, memoria ferma su 500 giri. Documentazione Doxygen non rigenerata. Non committato.
+- Poi anche `elif`, `exec`/`capture()` con la classe nuova `gim_process_obj` (parte Linux mai compilata). Test verde; provato `gimshell` con `gkmake` e `git`.
+- Rimandato: `case`/`when`.
+- `gimshell`, solo negli script: `progress <totale> programma...` (riga che si riscrive) e `count programma...`. Usati da `scripts/sync.gks`. Non ancora nella documentazione Doxygen.
+- Prossimo: file, cartelle e identity (`SYNC/GKS_PROGETTO.md`).
+- Discusso e scritto in `SYNC/SYNC_PROGETTO.md`: `gim_sync` (lettore, worker, collettore). Nessun codice.
+
+## >>> 2026-12-07 sera (Ancarlo): GKL, discussione <<<
+
+- Solo documenti, nessun codice di Gim: sezioni 13 e 14 di `SYNC/GKL_PROGETTO.md` (hardware ricavato dal codice, eseguibile unico, catalogo chip) ed esempio `SYNC/esempi_gkl/attuatore_derivato.gkl`. Tutto "in discussione".
+- Due difetti nuovi in fondo a `SYNC/TODO_GIM.md`: segfault di `gimshell` con script GDBS inesistente; limite di 19 parole per riga GDBS.
+- Il catalogo 4620 e la correzione dei pin sono in PGX (`PGX\SYNC\HANDOFF.md`). Nessun commit.
+
+## >>> 2026-12-07 (Ancarlo): segnali, GKS ed espressioni <<<
+
+- `gkmake -g TARGET` vale anche per i progetti CMake (`cmake --build ... --target`). Provati `-g gkdp` (ok) e un target inesistente (esce con 1). In GimUI il target `gim` non c'è ancora: va aggiunto nel suo CMake.
+- `gkmake -d`: i warning di Doxygen ora contano (codice 6, prima 0 e gkmakeUI scriveva "nessun warning"). Build 119 ok; **da provare** con una generazione vera (la fa l'utente). Aperti: circa 98 warning di Doxygen da guardare.
+- Documentazione: la versione nelle pagine ora è `GIM_VERSION` di `gim_version.h` (variabile `GIM_DOC_VERSION` impostata da `make_doc_modern.bat` / `make_doc.sh`; con `doxygen` lanciato a mano resta vuota). Grafici `\dot` con sfondo trasparente. Tolta la riga "Impossibile trovare il file specificato." (copia di `*.gif` inesistenti). Anche `CMakeLists.txt` ora legge `GIM_VERSION` (3.0.1; Gim build 123 e GimUI 71 ok). `configure.ac` (build Linux) dice ancora 2.8-8. Grafici: il bianco era l'`iframe`, risolto in `gim_modern.css`.
+- Committati e pushati: `gim_signal_obj` (`e5d980c`), commenti a fine riga nel parser (`da93281`).
+- **Non committato:** `gim_expr_obj` (`gim_expr`), `gim_gks_obj` (`gim_gks`, GKript Script), `gimshell script.gks [argomenti]`, `test/gim_gks_test.cc`, `SYNC/GKS_PROGETTO.md`, `SYNC/GKL_PROGETTO.md`.
+- Classi di Gim estese per GKS: `gim_string_obj::set_vformat/parse_int/parse_float`, `gim_list_obj::clear()` (lista vuota distrutta: MESSAGE, non più WARNING).
+- Verificato: `gkmake` ok (build 106); verdi `gim_gks_test`, `gim_string_test` (115), `gim_list_test`, `gim_signal_test`.
+- `gimshell script.gks` provato: ok. Pagine di documentazione scritte in `gim_expr.h`, `gim_gks.h`, `gim_string.h`, `gim_list.h`; la generazione (`gkmake -d`) la fa l'utente. Non provati da nessun test gli esempi con `function()` e `variables()`.
+- Pagine `gimdoc_expr` e `gimdoc_gks` riscritte per esteso (2026-12-07): grafici Graphviz (`\dot`), tabelle, esempi. Ogni esempio è verificato in `test/gim_gks_test.cc` (verde). Agganciate all'indice nella voce nuova "Scripting" (`gim_doxygen.h`, pagina `gimdoc_scripting`) e alla pagina di gimshell. Documentazione da generare e guardare (la genera l'utente).
+- Nei blocchi `/*! \page */` non usare commenti C: chiudono il blocco e la build si rompe.
+- GimUI ricompilato con la libreria nuova (`gkmake` ok). gkmakeUI svuota l'output a ogni comando: chiave `[output] clear_on_command` (default YES) in `~/.gim/GkmakeUI/gkmakeui.conf` (spostato da `gKmake`, copiato al primo avvio; il vecchio è cancellato). Aggiunte sotto l'output le targhette con il conteggio di errori e warning dell'ultimo comando. Targhette non ancora provate a video. Il `fog` nel GKS è rimandato.
+- `include/gim_version.h` portato dall'utente a 3.0-1 / Milestone 3.5; `CMakeLists.txt` dice ancora 2.9.2 (da decidere).
+- Il controllo dei permessi di Claude Code (auto mode) ha bloccato più volte i comandi: build e test lanciati a mano dall'utente.
+
 ## >>> 2026-12-06 sera (Ancarlo): memory page <<<
 
 - `gim_memory_page_obj` implementato (`include/gim_memory.h`, `src/gim_memory.cc`), classe generica; `gim_memory` non la usa ancora.

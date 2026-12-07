@@ -1,0 +1,53 @@
+# sync.gks - sincronizza una cartella:  gimshell sync.gks <sorgente> <destinazione> [prova]
+#
+# ATTENZIONE: /MIR cancella in destinazione tutto quello che in sorgente non c'e'.
+# Con "prova" in fondo elenca cosa farebbe, senza toccare niente.
+# Usa robocopy, quindi solo Windows. Non mettere la barra finale ai percorsi tra virgolette.
+
+let n = len($args)
+if $n < 2 or $n > 3
+  echo uso: gimshell sync.gks sorgente destinazione [prova]
+  exit 2
+end
+if $1 == $2
+  echo sorgente e destinazione coincidono
+  exit 2
+end
+
+# /MIR copia e cancella gli spariti   /XO non sovrascrive un file piu' nuovo
+let opts = ["/MIR", "/XO", "/R:1", "/W:1", "/NJH", "/NJS", "/NP", "/NDL", "/FP"]
+let prova = false
+if $n == 3
+  if $3 != "prova"
+    echo il terzo argomento puo' essere solo: prova
+    exit 2
+  end
+  let prova = true
+end
+
+if $prova
+  # l'elenco resta a schermo: va letto
+  try exec robocopy $1 $2 $opts... /L
+else
+  echo conto i file da fare...
+  try count robocopy $1 $2 $opts... /L
+  if $exit >= 0 and $exit < 8
+    echo da fare: $count
+    try progress $count robocopy $1 $2 $opts...
+  end
+end
+
+# per robocopy sotto 8 e' andata bene
+if $exit == -1
+  echo robocopy non e' partito
+  exit 1
+elif $exit >= 8
+  echo sincronizzazione fallita, codice $exit
+  exit 1
+elif $exit == 0
+  echo niente da fare
+elif $prova
+  echo prova finita: non ho toccato niente
+else
+  echo sincronizzato, codice $exit
+end

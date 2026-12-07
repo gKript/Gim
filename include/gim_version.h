@@ -80,11 +80,11 @@
 	
 	#define GIM_VERSION_STATE	   __GIM_DEVELOP
 
-	#define GIM_VERSION				"2.9-2"		/*!<	The string version of Gim	*/
-	#define	GIM_MILESTONE			"3.0"
+	#define GIM_VERSION				"3.0-1"		/*!<	The string version of Gim	*/
+	#define	GIM_MILESTONE			"3.5"
 
-	#define	GIM_MAJOR				2			/*!<	The major version of Gim	*/
-	#define	GIM_MINOR				9			/*!<	The minor version of Gim	*/
+	#define	GIM_MAJOR				3			/*!<	The major version of Gim	*/
+	#define	GIM_MINOR				0			/*!<	The minor version of Gim	*/
 
 	/*	Build counters (gim_gkmake.h) change at every gkmake run. They are read only by
 		src/gim_version.cc (which defines GIM_VERSION_INTERNAL); every other file gets them

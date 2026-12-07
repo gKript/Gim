@@ -84,6 +84,10 @@
 				\return	__GIM_OK on success, __GIM_NOT_OK otherwise
 			*/
 			_gim_flag			del_item		( _gim_Uint32 index );
+			/*! Empties the list: frees the nodes, never the members. For members not allocated with gim_memory:
+				free them first, then call clear().
+			*/
+			void				clear			( void );
 			/*! Returns the pointer of the current item.
 				\return	the pointer, or NULL when there is no current item
 			*/
@@ -231,7 +235,7 @@
 
 	| Purpose | Methods |
 	|---------|---------|
-	| Add and remove | add_item(), del_item() |
+	| Add and remove | add_item(), del_item(), clear() |
 	| Read | get_item() (current item or by number), items(), get_id() |
 	| Move the current item | rewind(), next_item(), seek() |
 	| Save the current item | backup(), restore() |
@@ -246,6 +250,25 @@
 	- The destructor frees the node of each item, and also the data of each item that was allocated with \ref gim_memory_obj
 	  (one level only). Data allocated in another way is not freed: free it before deleting the list.
 	- A pointer must not be in two lists that are destroyed: the second destruction would free it again.
+	- clear() empties the list and frees only the nodes, as del_item() does for one item. It never frees the members, not
+	  even the ones allocated with gim_memory_obj: free them yourself first. Use clear() when the list is reused, and
+	  before deleting a list whose members were freed by hand.
+
+	\section	gimdoc_list_clear	Emptying a list
+
+	\code{.cpp}
+	int a = 1 , b = 2;                 // not allocated with gim_memory: the list does not free them
+	gim_list_obj * list = new gim_list_obj;
+	list->add_item( &a );
+	list->add_item( &b );
+	list->clear();                     // items() is 0; a and b are still valid
+	list->add_item( &b );              // the list can be used again
+	list->clear();                     // frees the node of b, and nothing else
+	delete list;                       // the list is empty: only a message in the log
+	\endcode
+
+	If a list with members that were not allocated with gim_memory_obj is deleted without clear(), the destructor writes a
+	warning ("Item not found") for each one of them. Call clear() first to avoid it.
 
 	\section	gimdoc_list_returns	Return values
 
@@ -276,7 +299,7 @@
 	- A list built with the constructor without a size does not set the size: the value read by size() is not defined.
 	- Indexes are renumbered on every del_item(): an index kept from before the removal may point to another item.
 	- Every access by number walks the list from the beginning: for long lists, use the current position with next_item().
-	- The destructor warns "The list is already empty" for an empty list. The message is only a warning.
+	- Destroying an empty list is normal: only a message in the log.
 	- A failed add_item() (memory not available) returns __GIM_ERROR and leaves the list unchanged.
 */
 

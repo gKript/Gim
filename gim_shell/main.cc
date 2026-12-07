@@ -55,6 +55,16 @@ int main( int argc , char **argv ) {
 */
 //	gim_error->app( GIM_ERROR_FATAL , "::main" , "test di error con : %s - %s" , gim_version_small() , gim_version_micro() );
 
+	// "gimshell script.gks [arguments]" runs the script and leaves: no banner, no prompt
+	if ( argc > 1 ) {
+		set_gim_sh_environ();
+		int result = gim_sh_run_script( argv[1] , argc - 2 , argv + 2 );
+		gim_sh_db_shutdown();
+		shut_gim_sh_environ();
+		delete gim;
+		return result;
+	}
+
 	puts( "Gim shell 0.1.2" );
 	puts( gim_version_small() );
 	puts("");
